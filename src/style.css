@@ -93,7 +93,6 @@ main { position: relative; flex: 1; min-width: 0; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-rows: 200px; gap: 14px; padding: 0; list-style: none; }
 .tile { height: 100%; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
 .tile:hover { border-color: var(--line); }
-.tile[data-open] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
 .tile-text { height: 100%; padding: 12px 15px 0; overflow: hidden; content-visibility: auto; mask-image: linear-gradient(#000 calc(100% - 44px), transparent calc(100% - 8px)); }
 .gallery .more { display: flex; margin: 20px auto 0; }
 .gallery .empty { padding: 18vh 0; text-align: center; font-size: 16px; color: var(--muted); }
@@ -204,8 +203,9 @@ main { position: relative; flex: 1; min-width: 0; }
 .card-text .is-empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); opacity: .75; pointer-events: none; }
 .card-text.editing { cursor: text; }
 
-/* Right side */
-.panel { display: flex; flex-direction: column; width: 400px; flex: none; background: var(--surface); border-left: 1px solid var(--edge); }
+/* An open card: at the side of a board, or in a window over all cards */
+.panel { display: flex; flex-direction: column; background: var(--surface); }
+.panel-side { width: 400px; flex: none; border-left: 1px solid var(--edge); }
 .panel > header { display: flex; justify-content: flex-end; align-items: center; gap: 2px; padding: 9px 12px; }
 .panel-tools { position: sticky; top: 0; z-index: 1; padding: 0 0 12px; background: var(--surface); }
 .panel-tools .format-bar { box-shadow: none; flex-wrap: wrap; }
@@ -217,14 +217,29 @@ main { position: relative; flex: 1; min-width: 0; }
 .panel footer .hint { margin: 4px 0 8px; }
 .panel-add { display: flex; flex-wrap: wrap; gap: 8px; }
 .panel-add > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.panel-window { width: min(780px, 92vw); height: min(780px, 84dvh); padding: 0; border: 1px solid var(--edge); border-radius: 14px; color: var(--ink); box-shadow: var(--float); overflow: hidden; }
+.panel-window:not([open]) { display: none; }
+.panel-window > header { padding: 11px 14px; }
+/* Beside the buttons at the top, so the text doesn't move when editing starts or stops. */
+.panel-window .panel-tools { position: absolute; top: 7px; left: 14px; max-width: calc(100% - 100px); padding: 0; }
+.panel-window .panel-body { display: flex; flex-direction: column; padding: 14px 52px 32px; font-size: 16px; }
+/* The whole page takes clicks, not only the lines already written. */
+.panel-window :is(.panel-read, .editor-host, .editing) { flex: 1 0 auto; }
+.panel-window .editor-host { display: flex; flex-direction: column; }
+.panel-window > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 52px; }
+.panel-window footer ul { display: flex; flex-wrap: wrap; margin: 0; }
+.panel-window footer .hint { margin: 0; }
+.panel-window .panel-add { margin-left: auto; }
 
 /* Messages and settings */
 .toast, .banner { position: absolute; left: 50%; translate: -50%; z-index: 30; max-width: min(520px, 90%); padding: 9px 15px; border-radius: 9px; box-shadow: var(--float); }
 .toast { bottom: 72px; background: light-dark(#1b2427, #e4eaec); color: light-dark(#ffffff, #14181a); }
 .toast button { margin-left: 12px; padding: 0; border: 0; background: none; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .banner { top: 14px; background: var(--danger); color: light-dark(#ffffff, #14181a); }
+.panel-window :is(.toast, .banner) { position: fixed; }
+.panel-window .toast { bottom: 16px; }
 .settings { width: min(560px, 92vw); max-height: 84vh; padding: 0; border: 1px solid var(--edge); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: var(--float); }
-.settings::backdrop { background: rgb(10 20 24 / .4); }
+:is(.settings, .panel-window)::backdrop { background: rgb(10 20 24 / .4); }
 .settings-body { display: grid; gap: 24px; padding: 20px 24px 26px; }
 .settings header { display: flex; justify-content: space-between; align-items: center; }
 .settings h2 { font-size: 19px; } .settings h3 { font-size: 15px; }
@@ -234,5 +249,5 @@ main { position: relative; flex: 1; min-width: 0; }
 .settings .note { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .settings .path { overflow-wrap: anywhere; }
 
-@media (max-width: 1000px) { .panel { position: absolute; inset: 0 0 0 auto; width: min(400px, 100%); z-index: 10; box-shadow: var(--float); } }
+@media (max-width: 1000px) { .panel-side { position: absolute; inset: 0 0 0 auto; width: min(400px, 100%); z-index: 10; box-shadow: var(--float); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

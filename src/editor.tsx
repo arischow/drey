@@ -134,6 +134,8 @@ function FormatBar({ editor }: { editor: Editor }) {
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return;
           e.stopPropagation();
+          // Left alone, the browser would also close the window the card is in.
+          e.preventDefault();
           setLinking(false);
           editor.commands.focus();
         }}

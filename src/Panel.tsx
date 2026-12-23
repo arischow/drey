@@ -1,10 +1,44 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { CardEditor, CardText } from './editor.tsx';
 import { Icon, IconButton } from './icons.tsx';
+import { Messages } from './Messages.tsx';
 import { addToBoard, closePanel, deleteCard, edit, openBoard, placeCard, useStore, view } from './store.ts';
 
+/** A card open at the side of a board, which stays in use next to it. */
 export function Panel({ cardId }: { cardId: string }) {
+  return <aside className="panel panel-side" aria-label="Card"><OpenCard cardId={cardId} onClose={closePanel} /></aside>;
+}
+
+/** A card open over the gallery, with more room to write. */
+export function CardWindow({ cardId }: { cardId: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const pressedOutside = useRef(false);
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+    setOpen(true);
+  }, []);
+  // Closing the dialog itself, rather than only removing it, gives the focus back to the card's tile.
+  const close = () => dialog.current?.close();
+  return (
+    <dialog ref={dialog} className="panel panel-window" aria-label="Card" onClose={closePanel}
+      // Escape can also mean cancelling what an input method is composing.
+      onKeyDown={(e) => { if (e.key === 'Escape' && e.nativeEvent.isComposing) e.preventDefault(); }}
+      onMouseDown={(e) => {
+        pressedOutside.current = e.target === dialog.current;
+        // Pressing an empty part of the window leaves the cursor in the text.
+        if (!(e.target as HTMLElement).closest('.panel-body, button, select')) e.preventDefault();
+      }}
+      // Selecting text and letting go outside the window is also a click out there, but shouldn't close it.
+      onClick={(e) => { if (pressedOutside.current && e.target === dialog.current) close(); }}>
+      {/* Nothing can take the focus until the dialog is open, so the editor waits for that. */}
+      {open && <><OpenCard cardId={cardId} onClose={close} /><Messages /></>}
+    </dialog>
+  );
+}
+
+function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) {
   const card = useStore((s) => s.cards[cardId]);
   const editing = useStore((s) => s.editing?.place === 'panel' && s.editing.cardId === cardId);
   const board = useStore((s) => s.board);
@@ -25,10 +59,10 @@ export function Panel({ cardId }: { cardId: string }) {
   const places = boards.filter((b) => isOn(b.id));
   const free = boards.filter((b) => !isOn(b.id));
   return (
-    <aside className="panel" aria-label="Card">
+    <>
       <header>
         <IconButton icon="trash" label="Move card to the trash" onClick={() => void deleteCard(cardId)} />
-        <IconButton icon="close" label="Close" onClick={closePanel} />
+        <IconButton icon="close" label="Close" onClick={onClose} />
       </header>
       <div className="panel-body">
         {editing
@@ -54,6 +88,6 @@ export function Panel({ cardId }: { cardId: string }) {
           )}
         </div>
       </footer>
-    </aside>
+    </>
   );
 }

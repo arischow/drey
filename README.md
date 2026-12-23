@@ -26,7 +26,7 @@ Then open <http://localhost:4417>. Stop it with Ctrl+C.
 | N | New card |
 | Double-click | New card on the board, or edit the card you click |
 | Enter | Edit the selected card or label |
-| Esc | Stop editing |
+| Esc | Stop editing. In *All cards*, press it again to close the card |
 | Delete | Remove from the board |
 | ⌘Z, ⇧⌘Z | Undo and redo on the board |
 | ⌘K | Add a card you already have, or find one on the board. Searches in *All cards* |

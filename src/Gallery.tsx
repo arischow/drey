@@ -67,11 +67,10 @@ function SearchBox() {
 
 /** While searching there is no `doc`, and the tile shows the part of the text that matched. */
 const Tile = memo(function Tile({ id, title, snippet, doc }: { id: string; title: string; snippet: string; doc?: DocNode }) {
-  const open = useStore((s) => s.panelCardId === id);
-  // Follows what is being typed at the side without waiting for it to be saved.
+  // Follows what is being typed in the open card without waiting for it to be saved.
   const current = useStore((s) => s.cards[id]?.doc) ?? doc;
   return (
-    <div className="tile" role="button" tabIndex={0} aria-label={title || 'Untitled'} data-open={open || undefined} draggable
+    <div className="tile" role="button" tabIndex={0} aria-label={title || 'Untitled'} draggable
       onDragStart={(e) => dragCard(e, { id, title })}
       onClick={() => void openPanel(id)}
       onKeyDown={(e) => {

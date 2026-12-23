@@ -27,6 +27,7 @@ interface State {
   epochs: Record<string, number>;
   editing: Editing;
   editingEdge: string | null;
+  /** The card open at the side of a board, or in a window over the gallery. */
   panelCardId: string | null;
   /** Every card that matches `query`. */
   library: CardSummary[];
@@ -280,7 +281,8 @@ export async function openBoard(boardId: string, focusCardId: string | null = nu
 }
 
 function showBoard(boardId: string, focusCardId: string | null) {
-  set({ gallery: false, focusCardId });
+  // A card open over the gallery closes with it. One at the side stays open from board to board.
+  set((s) => ({ gallery: false, focusCardId, panelCardId: s.gallery ? null : s.panelCardId }));
   history.replaceState(null, '', `#${boardId}`);
   localStorage.setItem('squirrel:board', boardId);
 }
@@ -288,7 +290,7 @@ function showBoard(boardId: string, focusCardId: string | null) {
 export function openGallery() {
   if (get().gallery) return;
   stopEditing();
-  set({ gallery: true, editingEdge: null });
+  set({ gallery: true, editingEdge: null, panelCardId: null });
   history.replaceState(null, '', GALLERY_HASH);
   refreshLibrary(0);
 }
@@ -451,7 +453,7 @@ function blankCard(): Card {
   return card;
 }
 
-/** Creates an empty card that isn't on any board and starts writing in it at the side. */
+/** Creates an empty card that isn't on any board and starts writing in it. */
 export function createLooseCard() {
   stopEditing();
   if (get().query) search('');
