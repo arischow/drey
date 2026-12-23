@@ -1,0 +1,138 @@
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { extname, join, resolve, sep } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+import { buildExport } from '../shared/export.ts';
+import { seed } from './seed.ts';
+import { HttpError, localDate, Store } from './store.ts';
+
+const root = resolve(import.meta.dirname, '..');
+const dataFolder = resolve(process.env.SQUIRREL_DATA ?? join(root, 'data'));
+const port = Number(process.env.PORT ?? 4417);
+const dev = process.argv.includes('--dev');
+const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
+
+const store = new Store(dataFolder);
+if (store.isNew && !process.env.SQUIRREL_EMPTY) seed(store);
+
+async function readJson(req: IncomingMessage): Promise<any> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > 20_000_000) throw new HttpError(413, 'Too large');
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    throw new HttpError(400, 'Invalid JSON');
+  }
+}
+
+async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
+  const [resource, itemId, action] = url.pathname.split('/').slice(2).map(decodeURIComponent);
+  const method = req.method ?? 'GET';
+  const body = method === 'GET' ? undefined : await readJson(req);
+  const send = (value: unknown = {}) => {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(value ?? {}));
+  };
+
+  switch (`${method} ${resource}${itemId ? '/:id' : ''}${action ? `/${action}` : ''}`) {
+    case 'GET cards': return send(store.searchCards(url.searchParams.get('q') ?? '', Number(url.searchParams.get('text')) || 0));
+    case 'POST cards': return send(store.createCard(body));
+    case 'GET cards/:id': return send(store.card(itemId));
+    case 'GET cards/:id/boards': return send(store.boardsWith(itemId));
+    case 'PATCH cards/:id': return send(store.updateCard(itemId, body));
+    case 'DELETE cards/:id': return send(store.deleteCard(itemId));
+    case 'GET boards': return send(store.boards());
+    case 'POST boards': return send(store.createBoard(body));
+    case 'GET boards/:id': return send(store.boardContents(itemId));
+    case 'PATCH boards/:id': return send(store.renameBoard(itemId, body));
+    case 'PUT boards/:id/layout': return send(store.saveLayout(itemId, body));
+    case 'DELETE boards/:id': return send(store.deleteBoard(itemId));
+    case 'GET trash': return send(store.trash());
+    case 'POST trash/:id/restore': return send(store.restore(body.kind, itemId));
+    case 'GET backups': return send(store.backups());
+    case 'POST backups': store.backupNow(); return send(store.backups());
+    case 'GET export': {
+      const files = Object.entries(buildExport(store.exportData()));
+      const zip = zipSync(Object.fromEntries(files.map(([path, content]) => [path, strToU8(content)])));
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="squirrel-export-${localDate(new Date())}.zip"`,
+      });
+      return res.end(zip);
+    }
+  }
+  throw new HttpError(404, 'Not found');
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json',
+};
+
+async function staticFile(res: ServerResponse, url: URL) {
+  const dist = join(root, 'dist');
+  const wanted = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
+  const file = wanted.startsWith(dist + sep) && extname(wanted) ? wanted : join(dist, 'index.html');
+  const content = await readFile(file).catch(() => { throw new HttpError(404, 'Not found'); });
+  res.writeHead(200, {
+    'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
+    'Cache-Control': file.includes(`${sep}assets${sep}`) ? 'max-age=31536000, immutable' : 'no-cache',
+    // The page may only talk to this server, so notes can't leave the computer.
+    'Content-Security-Policy':
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(content);
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    // Only this computer's own page may use the API, not other websites open in the same browser.
+    if (!allowedHosts.has(req.headers.host ?? '')) throw new HttpError(403, 'Forbidden');
+    const { origin } = req.headers;
+    if (origin && !allowedHosts.has(origin.replace(/^http:\/\//, ''))) throw new HttpError(403, 'Forbidden');
+    const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
+    if (url.pathname.startsWith('/api/')) await api(req, res, url);
+    else if (vite) vite.middlewares(req, res);
+    else await staticFile(res, url);
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : error instanceof URIError ? 400 : 500;
+    if (status === 500) console.error(error);
+    if (res.headersSent) return void res.end();
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: status === 500 ? 'Something went wrong' : (error as Error).message }));
+  }
+});
+
+const vite = dev
+  ? await (await import('vite')).createServer({ root, server: { middlewareMode: true, hmr: { server } }, appType: 'spa' })
+  : undefined;
+
+server.on('error', (error: NodeJS.ErrnoException) => {
+  console.error(error.code === 'EADDRINUSE'
+    ? `Port ${port} is already in use. Squirrel may already be running at http://localhost:${port}`
+    : error.message);
+  process.exit(1);
+});
+
+const backup = () => {
+  try { store.backupIfDue(); } catch (error) { console.error('Backup failed:', error); }
+};
+
+server.listen(port, '127.0.0.1', () => {
+  backup();
+  setInterval(backup, 60 * 60 * 1000).unref();
+  console.log(`Squirrel is running at http://localhost:${port}\nYour data is in ${dataFolder}`);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    server.closeAllConnections();
+    server.close(() => { store.close(); process.exit(0); });
+  });
+}

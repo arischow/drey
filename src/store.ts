@@ -1,0 +1,709 @@
+import type { Edge, Node, NodeChangeset, EdgeChangeset, XYPosition } from '@xyflow/react';
+import { create } from 'zustand';
+import { emptyDoc, isBlank, titleOf } from '../shared/doc.ts';
+import { CARD_WIDTH, freeSpot } from '../shared/layout.ts';
+import type { Board, Card, CardSummary, Color, DocNode, Layout, Side } from '../shared/types.ts';
+import { api, ApiError } from './api.ts';
+import { Saver, type SaveState } from './saver.ts';
+
+export type CardNode = Node<{ cardId: string; fit: boolean; h: number; color: Color }, 'card'>;
+export type SectionNode = Node<{ title: string; color: Color }, 'section'>;
+export type BoardNode = CardNode | SectionNode;
+export type LinkEdge = Edge<{ label: string }, 'link'>;
+
+type Editing = { cardId: string; place: 'board' | 'panel'; fresh?: boolean } | null;
+interface Toast { id: number; text: string; action?: { label: string; run: () => void } }
+
+interface State {
+  boards: Board[];
+  /** The open board. It stays loaded while the gallery is showing. */
+  board: Board | null;
+  gallery: boolean;
+  loaded: boolean;
+  nodes: BoardNode[];
+  edges: LinkEdge[];
+  cards: Record<string, Card>;
+  /** Bumped when a card's text was replaced from outside, so open editors reload it. */
+  epochs: Record<string, number>;
+  editing: Editing;
+  editingEdge: string | null;
+  panelCardId: string | null;
+  /** Every card that matches `query`. */
+  library: CardSummary[];
+  query: string;
+  /** How many cards the gallery shows. */
+  shown: number;
+  saveState: SaveState;
+  toast: Toast | null;
+  past: Layout[];
+  future: Layout[];
+  /** Ask the board to centre on a card once it is showing. */
+  focusCardId: string | null;
+}
+
+const PAGE = 300;
+export const useStore = create<State>(() => ({
+  boards: [], board: null, gallery: false, loaded: false, nodes: [], edges: [], cards: {}, epochs: {}, editing: null, editingEdge: null,
+  panelCardId: null, library: [], query: '', shown: PAGE, saveState: 'saved', toast: null, past: [], future: [], focusCardId: null,
+}));
+const get = useStore.getState;
+const set = useStore.setState;
+
+const HISTORY = 100;
+export const newId = () => crypto.randomUUID();
+/** Set by the open board, so other parts of the app can ask where its middle is. */
+export const view = { middle: (): XYPosition => ({ x: 0, y: 0 }) };
+
+const saver = new Saver((saveState) => {
+  if (get().saveState !== saveState) set({ saveState });
+});
+/** Cards that exist here but have not reached the database yet. */
+const unsaved = new Set<string>();
+const otherTabs = new BroadcastChannel('squirrel');
+const tell = (message: { type: 'card' | 'board' | 'lists'; id?: string }) => otherTabs.postMessage(message);
+
+/* ---------- Messages ---------- */
+
+let toastTimer: ReturnType<typeof setTimeout>;
+export function toast(text: string, action?: Toast['action']) {
+  clearTimeout(toastTimer);
+  set({ toast: { id: Date.now(), text, action } });
+  toastTimer = setTimeout(() => set({ toast: null }), action ? 8000 : 4000);
+}
+export const dismissToast = () => set({ toast: null });
+
+/** Runs something that needs the server and says so plainly if it fails. */
+async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await work();
+  } catch (error) {
+    toast(error instanceof ApiError ? `${error.message}.` : 'Squirrel isn’t responding. Check that it’s still running in your terminal.');
+    return undefined;
+  }
+}
+
+/* ---------- Layout ↔ React Flow ---------- */
+
+export const heightOf = (n: BoardNode) => n.height ?? n.measured?.height ?? (n.type === 'card' ? n.data.h : 200);
+export const widthOf = (n: BoardNode) => n.width ?? n.measured?.width ?? CARD_WIDTH;
+
+function toLayout(nodes: BoardNode[], edges: LinkEdge[]): Layout {
+  const box = (n: BoardNode) => ({ id: n.id, x: n.position.x, y: n.position.y, w: widthOf(n), h: Math.max(1, heightOf(n)) });
+  return {
+    placements: nodes.filter((n) => n.type === 'card').map((n) => ({ ...box(n), cardId: n.data.cardId, fit: n.data.fit, color: n.data.color })),
+    groups: nodes.filter((n) => n.type === 'section').map((n) => ({ ...box(n), title: n.data.title, color: n.data.color })),
+    connections: edges.map((e) => ({
+      id: e.id, source: e.source, target: e.target, label: e.data?.label ?? '',
+      sourceSide: (e.sourceHandle ?? 'right') as Side, targetSide: (e.targetHandle ?? 'left') as Side,
+    })),
+  };
+}
+
+const cardNode = (id: string, cardId: string, position: XYPosition, w = CARD_WIDTH, h = 100, fit = true, color: Color = 0): CardNode =>
+  ({ id, type: 'card', position, width: w, height: fit ? undefined : h, zIndex: 2, data: { cardId, fit, h, color } });
+const sectionNode = (id: string, position: XYPosition, w: number, h: number, title: string, color: Color): SectionNode => ({
+  id, type: 'section', position, width: w, height: h, zIndex: 0, dragHandle: '.section-label',
+  // The inside of a group stays part of the board: you can double-click, select and pan there.
+  style: { pointerEvents: 'none' },
+  data: { title, color },
+});
+const linkEdge = (id: string, source: string, target: string, sourceSide: Side, targetSide: Side, label = ''): LinkEdge => ({
+  id, type: 'link', source, target, sourceHandle: sourceSide, targetHandle: targetSide, zIndex: 1, data: { label },
+});
+
+function fromLayout(layout: Layout, previous: BoardNode[] = []): { nodes: BoardNode[]; edges: LinkEdge[] } {
+  const before = new Map(previous.map((n) => [n.id, n]));
+  const { cards } = get();
+  // Reusing measurements avoids a flicker while React Flow measures everything again.
+  const keep = <T extends BoardNode>(n: T): T => ({ ...n, measured: before.get(n.id)?.measured, selected: before.get(n.id)?.selected });
+  const nodes: BoardNode[] = [
+    ...layout.groups.map((g) => keep(sectionNode(g.id, { x: g.x, y: g.y }, g.w, g.h, g.title, g.color))),
+    ...layout.placements.filter((p) => cards[p.cardId]).map((p) => keep(cardNode(p.id, p.cardId, { x: p.x, y: p.y }, p.w, p.h, p.fit, p.color))),
+  ];
+  const ids = new Set(nodes.map((n) => n.id));
+  const edges = layout.connections
+    .filter((c) => ids.has(c.source) && ids.has(c.target))
+    .map((c) => linkEdge(c.id, c.source, c.target, c.sourceSide, c.targetSide, c.label));
+  return { nodes, edges };
+}
+
+/* ---------- Undo ---------- */
+
+const snapshot = () => toLayout(get().nodes, get().edges);
+/** Automatic heights follow the text, so they don't count as something the user moved. */
+const comparable = (l: Layout) => JSON.stringify({ ...l, placements: l.placements.map((p) => (p.fit ? { ...p, h: 0 } : p)) });
+
+/** An “Undo” message is only right until the next change, after which it would undo something else. */
+const currentToast = (s: State) => (s.toast?.action?.run === undo ? null : s.toast);
+
+export function record(before: Layout = snapshot()) {
+  set((s) => ({ past: [...s.past, before].slice(-HISTORY), future: [], toast: currentToast(s) }));
+}
+function travel(from: 'past' | 'future', to: 'past' | 'future') {
+  const s = get();
+  const target = s[from].at(-1);
+  if (!target) return;
+  set({
+    [from]: s[from].slice(0, -1), [to]: [...s[to], snapshot()], editing: null, editingEdge: null, toast: currentToast(s),
+    ...fromLayout(target, s.nodes),
+  } as Partial<State>);
+  saveLayout();
+}
+export const undo = () => travel('past', 'future');
+export const redo = () => travel('future', 'past');
+
+/* ---------- Saving ---------- */
+
+function saveLayout() {
+  const { board } = get();
+  if (!board) return;
+  const boardId = board.id;
+  saver.schedule(`layout:${boardId}`, async () => {
+    if (get().board?.id !== boardId) return;
+    // The database only accepts positions for cards it knows, so new cards go first.
+    if (unsaved.size && !(await saver.flush('card:'))) throw new Error('Waiting for cards to save');
+    const s = get();
+    if (s.board?.id !== boardId) return;
+    try {
+      const saved = await api.saveLayout(boardId, s.board.rev, toLayout(s.nodes, s.edges));
+      if (get().board?.id === boardId) set({ board: saved });
+      tell({ type: 'board', id: boardId });
+      refreshLibrary();
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      toast('This board was changed in another window. Showing the latest version.');
+      await loadBoard(boardId);
+    }
+  });
+}
+
+function saveCard(cardId: string) {
+  saver.schedule(`card:${cardId}`, async () => {
+    const card = get().cards[cardId];
+    if (!card) return;
+    try {
+      const saved = unsaved.has(cardId)
+        ? await api.createCard({ id: cardId, doc: card.doc })
+        : await api.updateCard(cardId, { rev: card.rev, doc: card.doc });
+      unsaved.delete(cardId);
+      // Only take the revision: the text may have moved on while this was saving.
+      set((s) => (s.cards[cardId] ? { cards: { ...s.cards, [cardId]: { ...s.cards[cardId], rev: saved.rev, updatedAt: saved.updatedAt } } } : s));
+      tell({ type: 'card', id: cardId });
+      refreshLibrary();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) return resolveConflict(cardId);
+      if (error instanceof ApiError && error.status === 404) return void toast('This card was deleted in another window. You can restore it in Settings.');
+      throw error;
+    }
+  });
+}
+
+/** Someone else saved this card first. Keep both versions rather than picking a winner. */
+async function resolveConflict(cardId: string) {
+  const mine = get().cards[cardId];
+  const latest = await api.card(cardId);
+  unsaved.delete(cardId);
+  if (JSON.stringify(latest.doc) !== JSON.stringify(mine.doc)) {
+    const [, ...body] = mine.doc.content ?? [];
+    const doc = { ...emptyDoc(`${titleOf(mine.doc) || 'Untitled'} (your copy)`) };
+    await api.createCard({ id: newId(), doc: { ...doc, content: [...doc.content!, ...body] } });
+    toast('This card was also edited in another window. Your version is saved as a separate card.');
+  }
+  replaceCard(latest);
+  refreshLibrary();
+}
+
+function replaceCard(card: Card) {
+  set((s) => ({ cards: { ...s.cards, [card.id]: card }, epochs: { ...s.epochs, [card.id]: (s.epochs[card.id] ?? 0) + 1 } }));
+}
+
+let libraryTimer: ReturnType<typeof setTimeout>;
+let libraryRequest = 0;
+export function refreshLibrary(delay = 250) {
+  clearTimeout(libraryTimer);
+  libraryTimer = setTimeout(async () => {
+    const request = ++libraryRequest;
+    const { query, gallery, shown } = get();
+    const found = await api.cards(query, gallery && !query ? shown : 0).catch(() => undefined);
+    if (!found || request !== libraryRequest) return;
+    // Keeping the same text object for an unchanged card saves the gallery from drawing it again.
+    const before = new Map(get().library.map((c) => [c.id, c]));
+    set({
+      library: found.map((c) => {
+        const old = before.get(c.id);
+        return old?.doc && old.updatedAt === c.updatedAt ? { ...c, doc: old.doc } : c;
+      }),
+    });
+  }, delay);
+}
+export function search(query: string) {
+  set({ query, shown: PAGE });
+  refreshLibrary(80);
+}
+export function showMore() {
+  set((s) => ({ shown: s.shown + PAGE }));
+  refreshLibrary(0);
+}
+
+/* ---------- Loading ---------- */
+
+const GALLERY_HASH = '#cards';
+
+async function loadBoard(boardId: string) {
+  const contents = await api.board(boardId);
+  set((s) => {
+    const cards = { ...s.cards };
+    const epochs = { ...s.epochs };
+    for (const card of contents.cards) {
+      if (saver.isDirty(`card:${card.id}`)) continue;
+      if (cards[card.id] && cards[card.id].rev !== card.rev) epochs[card.id] = (epochs[card.id] ?? 0) + 1;
+      cards[card.id] = card;
+    }
+    return { cards, epochs };
+  });
+  set((s) => ({
+    board: contents.board, past: [], future: [], editingEdge: null,
+    editing: s.editing?.place === 'panel' ? s.editing : null,
+    ...fromLayout(contents, s.board?.id === boardId ? s.nodes : []),
+  }));
+}
+
+export async function openBoard(boardId: string, focusCardId: string | null = null) {
+  const { board, gallery } = get();
+  if (board?.id === boardId && !gallery) return void set({ focusCardId });
+  stopEditing();
+  if (board?.id === boardId) return showBoard(boardId, focusCardId);
+  if (!(await saver.flush())) return toast('Your last changes haven’t saved yet, so this board is staying open.');
+  await attempt(() => loadBoard(boardId));
+  if (get().board?.id !== boardId) return;
+  showBoard(boardId, focusCardId);
+}
+
+function showBoard(boardId: string, focusCardId: string | null) {
+  set({ gallery: false, focusCardId });
+  history.replaceState(null, '', `#${boardId}`);
+  localStorage.setItem('squirrel:board', boardId);
+}
+
+export function openGallery() {
+  if (get().gallery) return;
+  stopEditing();
+  set({ gallery: true, editingEdge: null });
+  history.replaceState(null, '', GALLERY_HASH);
+  refreshLibrary(0);
+}
+
+export async function start() {
+  const boards = await attempt(() => api.boards());
+  if (!boards) return;
+  set({ boards });
+  if (location.hash === GALLERY_HASH) {
+    openGallery();
+    return set({ loaded: true });
+  }
+  refreshLibrary(0);
+  const wanted = [location.hash.slice(1), localStorage.getItem('squirrel:board')];
+  const first = boards.find((b) => b.id === wanted[0]) ?? boards.find((b) => b.id === wanted[1]) ?? boards[0];
+  if (first) await openBoard(first.id);
+  set({ loaded: true });
+}
+
+otherTabs.onmessage = async ({ data }) => {
+  refreshLibrary();
+  const s = get();
+  if (data.type === 'card' && s.cards[data.id] && !saver.isDirty(`card:${data.id}`)) {
+    const card = await api.card(data.id).catch(() => undefined);
+    if (card && !saver.isDirty(`card:${data.id}`) && card.rev !== get().cards[data.id]?.rev) replaceCard(card);
+  } else if (data.type === 'board' && s.board?.id === data.id && !saver.isDirty(`layout:${data.id}`)) {
+    await loadBoard(data.id).catch(() => undefined);
+  } else if (data.type === 'lists') {
+    await reloadLists();
+  }
+};
+
+async function reloadLists() {
+  refreshLibrary(0);
+  const boards = await api.boards().catch(() => undefined);
+  if (!boards) return;
+  set({ boards });
+  const { board } = get();
+  if (board && boards.some((b) => b.id === board.id)) {
+    if (!saver.isDirty(`layout:${board.id}`)) await loadBoard(board.id).catch(() => undefined);
+  } else {
+    set({ board: null, nodes: [], edges: [], past: [], future: [] });
+    if (boards[0] && !get().gallery) await openBoard(boards[0].id);
+  }
+}
+
+const flushOnLeave = () => void saver.flush();
+document.addEventListener('visibilitychange', () => document.hidden && flushOnLeave());
+window.addEventListener('pagehide', flushOnLeave);
+window.addEventListener('beforeunload', (event) => {
+  flushOnLeave();
+  // Only stop the user from leaving when work would really be lost.
+  if (get().saveState === 'failing') event.preventDefault();
+});
+
+/* ---------- Boards ---------- */
+
+export async function createBoard(): Promise<string | undefined> {
+  const board = await attempt(() => api.createBoard({ id: newId(), name: 'Untitled board' }));
+  if (!board) return;
+  set((s) => ({ boards: [...s.boards, board] }));
+  tell({ type: 'lists' });
+  await openBoard(board.id);
+  return board.id;
+}
+
+export async function renameBoard(boardId: string, name: string) {
+  const board = await attempt(() => api.renameBoard(boardId, name));
+  if (!board) return;
+  set((s) => ({
+    boards: s.boards.map((b) => (b.id === boardId ? board : b)),
+    board: s.board?.id === boardId ? { ...s.board, name: board.name } : s.board,
+  }));
+  refreshLibrary();
+  tell({ type: 'lists' });
+}
+
+export async function deleteBoard(board: Board) {
+  const { board: current, gallery } = get();
+  if (current?.id === board.id) {
+    stopEditing();
+    await saver.flush();
+  }
+  if (!(await attempt(() => api.deleteBoard(board.id)))) return;
+  await reloadLists();
+  tell({ type: 'lists' });
+  toast(`Deleted “${board.name}”. Its cards are still in All cards.`, {
+    label: 'Undo', run: () => void restore('board', board.id).then((ok) => { if (ok && !gallery) void openBoard(board.id); }),
+  });
+}
+
+export async function restore(kind: 'card' | 'board', id: string): Promise<boolean> {
+  await saver.flush();
+  if (!(await attempt(() => api.restore({ kind, id })))) return false;
+  await reloadLists();
+  tell({ type: 'lists' });
+  return true;
+}
+
+/* ---------- Cards ---------- */
+
+export function stopEditing() {
+  const { editing } = get();
+  if (!editing) return;
+  set({ editing: null });
+  if (editing.fresh) discardIfBlank(editing.cardId);
+}
+
+export function edit(cardId: string, place: 'board' | 'panel', fresh = false) {
+  const { editing } = get();
+  if (editing?.cardId === cardId && editing.place === place) return;
+  if (editing?.cardId !== cardId) stopEditing();
+  set((s) => ({ editing: { cardId, place, fresh: fresh || (s.editing?.cardId === cardId && s.editing.fresh) }, editingEdge: null }));
+}
+
+/** A new card left empty was probably a stray double-click, so it disappears again. */
+function discardIfBlank(cardId: string) {
+  const card = get().cards[cardId];
+  if (!card || !isBlank(card.doc)) return;
+  const gone = new Set(get().nodes.filter((n) => n.type === 'card' && n.data.cardId === cardId).map((n) => n.id));
+  set((s) => {
+    const { [cardId]: _, ...cards } = s.cards;
+    return {
+      cards, nodes: s.nodes.filter((n) => !gone.has(n.id)), edges: s.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
+      past: gone.size ? s.past.slice(0, -1) : s.past, panelCardId: s.panelCardId === cardId ? null : s.panelCardId,
+    };
+  });
+  const wasSaved = !unsaved.delete(cardId) || saver.isDirty(`card:${cardId}`);
+  saver.cancel(`card:${cardId}`);
+  if (wasSaved) void api.deleteCard(cardId).then(() => refreshLibrary(), () => undefined);
+  if (gone.size) saveLayout();
+}
+
+export function updateDoc(cardId: string, doc: DocNode) {
+  if (!get().cards[cardId]) return;
+  set((s) => ({ cards: { ...s.cards, [cardId]: { ...s.cards[cardId], doc, title: titleOf(doc) } } }));
+  saveCard(cardId);
+}
+
+export function toggleTask(cardId: string, index: number) {
+  const card = get().cards[cardId];
+  if (!card) return;
+  let seen = -1;
+  const visit = (node: DocNode): DocNode => {
+    let next = node;
+    if (node.type === 'taskItem' && ++seen === index) next = { ...node, attrs: { ...node.attrs, checked: !node.attrs?.checked } };
+    return next.content ? { ...next, content: next.content.map(visit) } : next;
+  };
+  updateDoc(cardId, visit(card.doc));
+  set((s) => ({ epochs: { ...s.epochs, [cardId]: (s.epochs[cardId] ?? 0) + 1 } }));
+}
+
+const selectOnly = (nodes: BoardNode[], ids: Set<string>) => nodes.map((n) => (!!n.selected === ids.has(n.id) ? n : { ...n, selected: ids.has(n.id) }));
+
+function blankCard(): Card {
+  const now = Date.now();
+  const card: Card = { id: newId(), title: '', doc: emptyDoc(), rev: 1, createdAt: now, updatedAt: now };
+  unsaved.add(card.id);
+  set((s) => ({ cards: { ...s.cards, [card.id]: card } }));
+  return card;
+}
+
+/** Creates an empty card that isn't on any board and starts writing in it at the side. */
+export function createLooseCard() {
+  stopEditing();
+  if (get().query) search('');
+  const card = blankCard();
+  set({ panelCardId: card.id });
+  saveCard(card.id);
+  edit(card.id, 'panel', true);
+}
+
+/** Creates an empty card on the board and starts writing in it. */
+export function createCard(at: XYPosition, from?: { nodeId: string; side: Side; enter: Side }) {
+  if (!get().board) return;
+  stopEditing();
+  const card = blankCard();
+  // React Flow hides a card until it knows its size, and a hidden card can't take the keyboard.
+  const node = { ...cardNode(newId(), card.id, at), initialHeight: 50 };
+  record();
+  set((s) => ({
+    nodes: [...selectOnly(s.nodes, new Set()), { ...node, selected: true }],
+    edges: from ? [...s.edges, linkEdge(newId(), from.nodeId, node.id, from.side, from.enter)] : s.edges,
+  }));
+  saveCard(card.id);
+  saveLayout();
+  edit(card.id, 'board', true);
+}
+
+export async function placeCard(cardId: string, at: XYPosition) {
+  const { board } = get();
+  if (!board) return;
+  if (get().nodes.some((n) => n.type === 'card' && n.data.cardId === cardId)) {
+    set({ focusCardId: cardId });
+    return toast('That card is already on this board.');
+  }
+  if (!get().cards[cardId]) {
+    const card = await attempt(() => api.card(cardId));
+    if (!card || get().board?.id !== board.id) return;
+    set((s) => ({ cards: { ...s.cards, [cardId]: card } }));
+  }
+  record();
+  set((s) => ({ nodes: [...selectOnly(s.nodes, new Set()), { ...cardNode(newId(), cardId, at), selected: true }] }));
+  saveLayout();
+}
+
+/** Puts a card in a free spot on any board, whether or not that board is showing. */
+export async function addToBoard(boardId: string, cardId: string) {
+  const name = get().boards.find((b) => b.id === boardId)?.name ?? 'the board';
+  const { board, gallery } = get();
+  const open = { label: 'Open board', run: () => void openBoard(boardId, cardId) };
+  const has = (l: Pick<Layout, 'placements'>) => l.placements.some((p) => p.cardId === cardId);
+
+  if (board?.id === boardId) {
+    const layout = snapshot();
+    if (!has(layout)) await placeCard(cardId, freeSpot(layout));
+    if (!gallery) return set({ focusCardId: cardId });
+    return toast(has(layout) ? `That card is already on “${name}”.` : `Added to “${name}”.`, open);
+  }
+  if (!(await saver.flush())) return toast('Your last changes haven’t saved yet. Try again in a moment.');
+  const contents = await attempt(() => api.board(boardId));
+  if (!contents) return;
+  if (has(contents)) return toast(`That card is already on “${name}”.`, open);
+  const { placements, groups, connections } = contents;
+  const added = { id: newId(), cardId, ...freeSpot(contents), w: CARD_WIDTH, h: 100, fit: true, color: 0 as Color };
+  if (!(await attempt(() => api.saveLayout(boardId, contents.board.rev, { placements: [...placements, added], groups, connections })))) return;
+  tell({ type: 'board', id: boardId });
+  refreshLibrary(0);
+  toast(`Added to “${name}”.`, open);
+}
+
+export async function openPanel(cardId: string) {
+  if (!get().cards[cardId]) {
+    const card = await attempt(() => api.card(cardId));
+    if (!card) return;
+    set((s) => ({ cards: { ...s.cards, [cardId]: card } }));
+  }
+  set({ panelCardId: cardId });
+  edit(cardId, 'panel');
+}
+export function closePanel() {
+  if (get().editing?.place === 'panel') stopEditing();
+  set({ panelCardId: null });
+}
+
+export async function deleteCard(cardId: string) {
+  const title = get().cards[cardId]?.title || 'Untitled';
+  stopEditing();
+  await saver.flush();
+  if (!(await attempt(() => api.deleteCard(cardId)))) return;
+  set((s) => {
+    const { [cardId]: _, ...cards } = s.cards;
+    return { cards, panelCardId: s.panelCardId === cardId ? null : s.panelCardId };
+  });
+  await reloadLists();
+  tell({ type: 'lists' });
+  toast(`Moved “${title}” to the trash.`, { label: 'Undo', run: () => void restore('card', cardId) });
+}
+
+/** Colours cards and groups on this board only. */
+export function setColor(nodeIds: string[], color: Color) {
+  const ids = new Set(nodeIds);
+  if (get().nodes.every((n) => !ids.has(n.id) || n.data.color === color)) return;
+  record();
+  set((s) => ({ nodes: s.nodes.map((n) => (ids.has(n.id) ? { ...n, data: { ...n.data, color } } as BoardNode : n)) }));
+  saveLayout();
+}
+
+/* ---------- Things on the board ---------- */
+
+export function connect(source: string, target: string, sourceSide: Side, targetSide: Side) {
+  if (source === target) return;
+  const { edges } = get();
+  if (edges.some((e) => e.source === source && e.target === target && e.sourceHandle === sourceSide && e.targetHandle === targetSide)) return;
+  record();
+  set((s) => ({
+    nodes: selectOnly(s.nodes, new Set()),
+    edges: [...s.edges.map((e) => (e.selected ? { ...e, selected: false } : e)), { ...linkEdge(newId(), source, target, sourceSide, targetSide), selected: true }],
+  }));
+  saveLayout();
+}
+
+export function setLabel(edgeId: string, label: string) {
+  const edge = get().edges.find((e) => e.id === edgeId);
+  set({ editingEdge: null });
+  if (!edge || (edge.data?.label ?? '') === label) return;
+  record();
+  set((s) => ({ edges: s.edges.map((e) => (e.id === edgeId ? { ...e, data: { label } } : e)) }));
+  saveLayout();
+}
+
+export function createSection(nodeIds: string[], fallback?: XYPosition) {
+  const inside = get().nodes.filter((n) => nodeIds.includes(n.id));
+  if (!inside.length && !fallback) return;
+  const pad = 32;
+  const left = Math.min(...inside.map((n) => n.position.x));
+  const top = Math.min(...inside.map((n) => n.position.y));
+  const right = Math.max(...inside.map((n) => n.position.x + widthOf(n)));
+  const bottom = Math.max(...inside.map((n) => n.position.y + heightOf(n)));
+  const node = inside.length
+    ? sectionNode(newId(), { x: left - pad, y: top - pad }, right - left + pad * 2, bottom - top + pad * 2, '', 0)
+    : sectionNode(newId(), fallback!, 420, 300, '', 0);
+  record();
+  set((s) => ({ nodes: [{ ...node, selected: true }, ...selectOnly(s.nodes, new Set())] }));
+  saveLayout();
+}
+
+export function setSectionTitle(nodeId: string, title: string) {
+  const node = get().nodes.find((n) => n.id === nodeId);
+  if (node?.type !== 'section' || node.data.title === title) return;
+  record();
+  set((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId && n.type === 'section' ? { ...n, data: { ...n.data, title } } : n)) }));
+  saveLayout();
+}
+
+/** Switches a card between growing with its text and keeping a fixed height. */
+export function setFit(nodeId: string, fit: boolean) {
+  set((s) => ({
+    nodes: s.nodes.map((n) => (n.id === nodeId && n.type === 'card' && n.data.fit !== fit
+      ? { ...n, height: fit ? undefined : heightOf(n), data: { ...n.data, fit } } : n)),
+  }));
+  saveLayout();
+}
+
+export function removeFromBoard(nodeIds: string[], edgeIds: string[] = []) {
+  const ids = new Set(nodeIds);
+  const links = new Set(edgeIds);
+  const { nodes } = get();
+  const cards = nodes.filter((n) => ids.has(n.id) && n.type === 'card').length;
+  stopEditing();
+  record();
+  set((s) => ({
+    nodes: s.nodes.filter((n) => !ids.has(n.id)),
+    edges: s.edges.filter((e) => !links.has(e.id) && !ids.has(e.source) && !ids.has(e.target)),
+  }));
+  saveLayout();
+  if (cards) {
+    toast(cards === 1 ? 'Removed from this board. The card is still in All cards.' : `Removed ${cards} cards from this board. They’re still in All cards.`,
+      { label: 'Undo', run: undo });
+  }
+}
+
+/* ---------- Dragging and resizing ---------- */
+
+let before: Layout | null = null;
+let carried: { leader: string; origin: XYPosition; items: Map<string, XYPosition> }[] = [];
+let lastNudge = 0;
+
+export function beginChange() {
+  before = snapshot();
+}
+export function endChange() {
+  if (before && comparable(before) !== comparable(snapshot())) {
+    record(before);
+    saveLayout();
+  }
+  before = null;
+  carried = [];
+}
+
+/** Dragging a group takes along everything that sits inside it. */
+export function beginDrag(dragged: BoardNode[]) {
+  beginChange();
+  const { nodes } = get();
+  const moving = new Set(dragged.map((n) => n.id));
+  carried = nodes.filter((n) => moving.has(n.id) && n.type === 'section').map((section) => {
+    const { x, y } = section.position;
+    const [w, h] = [widthOf(section), heightOf(section)];
+    const within = (px: number, py: number) => px >= x && px <= x + w && py >= y && py <= y + h;
+    const items = nodes.filter((n) => {
+      if (moving.has(n.id)) return false;
+      const [nw, nh] = [widthOf(n), heightOf(n)];
+      return n.type === 'card'
+        ? within(n.position.x + nw / 2, n.position.y + nh / 2)
+        : within(n.position.x, n.position.y) && within(n.position.x + nw, n.position.y + nh);
+    });
+    items.forEach((n) => moving.add(n.id));
+    return { leader: section.id, origin: section.position, items: new Map(items.map((n) => [n.id, n.position])) };
+  });
+}
+function carry(nodes: BoardNode[]): BoardNode[] {
+  const moves = new Map<string, XYPosition>();
+  for (const { leader, origin, items } of carried) {
+    const now = nodes.find((n) => n.id === leader)?.position;
+    if (now) for (const [id, p] of items) moves.set(id, { x: p.x + now.x - origin.x, y: p.y + now.y - origin.y });
+  }
+  return moves.size ? nodes.map((n) => (moves.has(n.id) ? { ...n, position: moves.get(n.id)! } : n)) : nodes;
+}
+
+export function changeNodes(changes: NodeChangeset<BoardNode>) {
+  const s = get();
+  const byId = new Map(s.nodes.map((n) => [n.id, n]));
+  let save = false;
+  if (!before && changes.getByType('position').some((c) => c.position)) {
+    // Moved with the arrow keys. A run of presses counts as one step for undo.
+    if (Date.now() - lastNudge > 800) record();
+    lastNudge = Date.now();
+    save = true;
+  }
+  for (const c of changes.getByType('dimensions')) {
+    const n = byId.get(c.id);
+    if (n?.type === 'card' && n.data.fit && c.dimensions && Math.abs((n.measured?.height ?? n.data.h) - c.dimensions.height) > 1) save = true;
+  }
+  set({ nodes: carry(changes.applyTo(s.nodes)) });
+  if (save) saveLayout();
+}
+export function changeEdges(changes: EdgeChangeset<LinkEdge>) {
+  set((s) => ({ edges: changes.applyTo(s.edges) }));
+}
+
+export function selectAll() {
+  set((s) => ({ nodes: selectOnly(s.nodes, new Set(s.nodes.map((n) => n.id))) }));
+}
+export function selectCard(nodeId: string) {
+  set((s) => ({ nodes: selectOnly(s.nodes, new Set([nodeId])), focusCardId: null }));
+}
+
+export const saveEverything = () => saver.flush();

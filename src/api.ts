@@ -1,0 +1,43 @@
+import type { BackupInfo, Board, BoardContents, Card, CardSummary, DocNode, Layout, TrashItem } from '../shared/types.ts';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  const res = await fetch(`/api/${path}`, {
+    method,
+    body: payload,
+    headers: payload ? { 'Content-Type': 'application/json' } : undefined,
+    // Lets a save finish while the tab is closing. Browsers cap these at 64 KB.
+    keepalive: !!payload && payload.length < 20_000,
+  });
+  const value = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, value.error ?? res.statusText);
+  return value;
+}
+
+export const api = {
+  /** The first `text` results come with their full text. */
+  cards: (q: string, text = 0) => call<CardSummary[]>('GET', `cards?q=${encodeURIComponent(q)}&text=${text}`),
+  card: (id: string) => call<Card>('GET', `cards/${id}`),
+  boardsWith: (cardId: string) => call<Board[]>('GET', `cards/${cardId}/boards`),
+  createCard: (card: { id: string; doc: DocNode }) => call<Card>('POST', 'cards', card),
+  updateCard: (id: string, change: { rev: number; doc: DocNode }) => call<Card>('PATCH', `cards/${id}`, change),
+  deleteCard: (id: string) => call('DELETE', `cards/${id}`),
+  boards: () => call<Board[]>('GET', 'boards'),
+  board: (id: string) => call<BoardContents>('GET', `boards/${id}`),
+  createBoard: (board: { id: string; name: string }) => call<Board>('POST', 'boards', board),
+  renameBoard: (id: string, name: string) => call<Board>('PATCH', `boards/${id}`, { name }),
+  deleteBoard: (id: string) => call('DELETE', `boards/${id}`),
+  saveLayout: (id: string, rev: number, layout: Layout) => call<Board>('PUT', `boards/${id}/layout`, { rev, ...layout }),
+  trash: () => call<TrashItem[]>('GET', 'trash'),
+  restore: (item: Pick<TrashItem, 'kind' | 'id'>) => call('POST', `trash/${item.id}/restore`, { kind: item.kind }),
+  backups: () => call<BackupInfo>('GET', 'backups'),
+  backupNow: () => call<BackupInfo>('POST', 'backups', {}),
+};

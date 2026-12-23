@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, test } from 'node:test';
+import { seed } from '../server/seed.ts';
+import { Store } from '../server/store.ts';
+import { bodyText, isBlank } from '../shared/doc.ts';
+import { buildExport } from '../shared/export.ts';
+import { freeSpot } from '../shared/layout.ts';
+import { docToMarkdown } from '../shared/markdown.ts';
+import type { DocNode } from '../shared/types.ts';
+
+const folders: string[] = [];
+const open: Store[] = [];
+after(() => {
+  open.forEach((s) => s.close());
+  folders.forEach((f) => rmSync(f, { recursive: true, force: true }));
+});
+function newStore() {
+  const folder = mkdtempSync(join(tmpdir(), 'squirrel-test-'));
+  folders.push(folder);
+  const store = new Store(folder);
+  open.push(store);
+  return { store, folder };
+}
+
+const t = (text: string, ...marks: string[]): DocNode => ({ type: 'text', text, marks: marks.map((type) => ({ type })) });
+const p = (...content: (DocNode | string)[]): DocNode => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? t(c) : c)) });
+const doc = (title: string, ...content: DocNode[]): DocNode => ({ type: 'doc', content: [{ type: 'title', content: title ? [t(title)] : [] }, ...content] });
+const md = (...content: DocNode[]) => docToMarkdown(doc('T', ...content)).replace(/^# T\n\n/, '').trimEnd();
+const place = (id: string, cardId: string, extra = {}) => ({ id, cardId, x: 0, y: 0, w: 280, h: 100, fit: true, color: 0, ...extra });
+const connect = (id: string, source: string, target: string) => ({ id, source, target, sourceSide: 'right', targetSide: 'left', label: 'why' });
+
+test('markdown: marks nest and never wrap spaces', () => {
+  assert.equal(md(p(t('a ', 'bold'), t('b', 'bold', 'italic'), ' c')), '**a *b*** c');
+  assert.equal(md(p('x', t(' bold ', 'bold'), 'y')), 'x **bold** y');
+  assert.equal(md(p(t('a`b', 'code'))), '``a`b``');
+  assert.equal(md(p({ type: 'text', text: 'site', marks: [{ type: 'link', attrs: { href: 'https://e.com/a_(b)' } }] })), '[site](<https://e.com/a_(b)>)');
+});
+
+test('markdown: ordinary text is not read back as formatting', () => {
+  assert.equal(md(p('2 * 3 * 4 and snake_case [x] <b>')), '2 \\* 3 \\* 4 and snake\\_case \\[x\\] \\<b>');
+  assert.equal(md(p('# not a heading')), '\\# not a heading');
+  assert.equal(md(p('1. not a list')), '1\\. not a list');
+  assert.equal(md(p('- not a list')), '\\- not a list');
+  assert.equal(md(p('---')), '\\---');
+});
+
+test('markdown: lists, tasks, quotes and code', () => {
+  const li = (...c: DocNode[]): DocNode => ({ type: 'listItem', content: c });
+  const ul = (...c: DocNode[]): DocNode => ({ type: 'bulletList', content: c });
+  assert.equal(md(ul(li(p('one'), ul(li(p('two')))), li(p('three')))), '- one\n  - two\n- three');
+  assert.equal(md({ type: 'orderedList', attrs: { start: 9 }, content: [li(p('a')), li(p('b'), p('c'))] }), '9. a\n10. b\n\n    c');
+  assert.equal(md({ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: true }, content: [p('done')] }] }), '- [x] done');
+  assert.equal(md({ type: 'blockquote', content: [p('a'), p('b')] }), '> a\n>\n> b');
+  assert.equal(md({ type: 'codeBlock', attrs: { language: 'md' }, content: [t('```\nx\n```')] }), '````md\n```\nx\n```\n````');
+  assert.equal(md(ul(li(p('a'))), ul(li(p('b')))), '- a\n\n<!-- -->\n\n- b');
+  assert.equal(md(p('a', { type: 'hardBreak' }, 'b')), 'a\\\nb');
+});
+
+test('body text and blank cards', () => {
+  assert.equal(bodyText(doc('T', p('a', t('b', 'bold')), p('c'))), 'ab\nc');
+  assert.ok(isBlank(doc('', p())));
+  assert.ok(!isBlank(doc('x')));
+});
+
+test('one card can sit on several boards, and edits show everywhere', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Shared') });
+  for (const b of ['b1', 'b2']) {
+    store.createBoard({ id: b, name: b });
+    store.saveLayout(b, { rev: 1, placements: [place(`${b}-p`, 'c1')], groups: [], connections: [] });
+  }
+  store.updateCard('c1', { rev: 1, doc: doc('Renamed') });
+  assert.equal(store.boardContents('b2').cards[0].title, 'Renamed');
+  assert.deepEqual(store.boardsWith('c1').map((b) => b.id), ['b1', 'b2']);
+});
+
+test('a card has its own colour on each board and none of its own', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Shared') });
+  for (const [b, color] of [['b1', 5], ['b2', 0]] as const) {
+    store.createBoard({ id: b, name: b });
+    store.saveLayout(b, { rev: 1, placements: [place(`${b}-p`, 'c1', { color })], groups: [], connections: [] });
+  }
+  assert.deepEqual(['b1', 'b2'].map((b) => store.boardContents(b).placements[0].color), [5, 0]);
+  assert.ok(!('color' in store.card('c1')) && !('color' in store.searchCards('')[0]));
+  assert.throws(() => store.saveLayout('b1', { rev: 2, placements: [place('x', 'c1', { color: 9 })], groups: [], connections: [] }), { status: 400 });
+});
+
+test('data from the first version keeps its colours, and is backed up before it changes', () => {
+  const { store, folder } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Old') });
+  for (const b of ['b1', 'b2']) {
+    store.createBoard({ id: b, name: b });
+    store.saveLayout(b, { rev: 1, placements: [place(`${b}-p`, 'c1')], groups: [], connections: [] });
+  }
+  const old = new DatabaseSync(join(folder, 'squirrel.db'));
+  old.exec("ALTER TABLE placements DROP COLUMN color; ALTER TABLE cards ADD COLUMN color INTEGER NOT NULL DEFAULT 0; UPDATE cards SET color = 4; PRAGMA user_version = 1");
+  old.close();
+  const upgraded = new Store(folder);
+  open.push(upgraded);
+  assert.deepEqual(['b1', 'b2'].map((b) => upgraded.boardContents(b).placements[0].color), [4, 4]);
+  assert.equal(upgraded.card('c1').title, 'Old');
+  const [backup] = upgraded.backups().files;
+  const copy = new DatabaseSync(join(folder, 'backups', backup.name), { readOnly: true });
+  assert.equal(copy.prepare('SELECT color FROM cards').get()!.color, 4);
+  copy.close();
+});
+
+test('the gallery gets full text only for the cards it shows', () => {
+  const { store } = newStore();
+  for (const c of ['c1', 'c2', 'c3']) store.createCard({ id: c, doc: doc(c) });
+  assert.deepEqual(store.searchCards('', 2).map((c) => !!c.doc), [true, true, false]);
+  assert.ok(store.searchCards('').every((c) => !c.doc));
+});
+
+test('a free spot never covers a card or a group', () => {
+  const layout: { placements: any[]; groups: any[] } = { placements: [], groups: [{ x: -50, y: -20, w: 400, h: 300 }] };
+  assert.deepEqual(freeSpot({ placements: [], groups: [] }), { x: 0, y: 0 });
+  for (let i = 0; i < 12; i++) {
+    const { x, y } = freeSpot(layout);
+    for (const o of [...layout.placements, ...layout.groups]) assert.ok(x + 280 <= o.x || o.x + o.w <= x || y + 160 <= o.y || o.y + o.h <= y);
+    layout.placements.push({ x, y, w: 280, h: 160 });
+  }
+});
+
+test('stale saves are refused instead of overwriting newer work', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('One') });
+  store.updateCard('c1', { rev: 1, doc: doc('Two') });
+  assert.throws(() => store.updateCard('c1', { rev: 1, doc: doc('Old') }), { status: 409 });
+  assert.equal(store.card('c1').title, 'Two');
+  store.createBoard({ id: 'b1', name: 'B' });
+  const empty = { placements: [], groups: [], connections: [] };
+  store.saveLayout('b1', { rev: 1, ...empty });
+  assert.throws(() => store.saveLayout('b1', { rev: 1, ...empty }), { status: 409 });
+});
+
+test('a failed layout save changes nothing', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('One') });
+  store.createBoard({ id: 'b1', name: 'B' });
+  const saved = store.saveLayout('b1', { rev: 1, placements: [place('p1', 'c1')], groups: [], connections: [] });
+  const twice = [place('p2', 'c1'), place('p3', 'c1')];
+  assert.throws(() => store.saveLayout('b1', { rev: saved.rev, placements: twice, groups: [], connections: [] }));
+  assert.throws(() => store.saveLayout('b1', { rev: saved.rev, placements: [place('p1', 'c1', { x: NaN })], groups: [], connections: [] }), { status: 400 });
+  assert.deepEqual(store.boardContents('b1').placements.map((x) => x.id), ['p1']);
+});
+
+test('restoring a card brings back its place and connections, even if the board was saved in between', () => {
+  const { store } = newStore();
+  for (const c of ['c1', 'c2']) store.createCard({ id: c, doc: doc(`Card ${c}`) });
+  store.createBoard({ id: 'b1', name: 'B' });
+  store.saveLayout('b1', { rev: 1, placements: [place('p1', 'c1', { x: 42 }), place('p2', 'c2')], groups: [], connections: [connect('k', 'p1', 'p2')] });
+  store.deleteCard('c1');
+  const { board, placements, groups, connections } = store.boardContents('b1');
+  assert.equal(placements.length, 1);
+  assert.equal(connections.length, 0);
+  assert.equal(store.searchCards('Card').length, 1);
+  store.saveLayout('b1', { rev: board.rev, placements, groups, connections });
+  assert.deepEqual(store.trash().map((i) => i.id), ['c1']);
+  store.restore('card', 'c1');
+  const back = store.boardContents('b1');
+  assert.equal(back.placements.find((x) => x.id === 'p1')?.x, 42);
+  assert.equal(back.connections.length, 1);
+  assert.equal(store.searchCards('Card').length, 2);
+});
+
+test('deleting a board keeps its cards', () => {
+  const { store } = newStore();
+  seed(store);
+  const before = store.searchCards('').length;
+  store.deleteBoard('sample-board');
+  assert.equal(store.boards().length, 0);
+  assert.equal(store.searchCards('').length, before);
+  store.restore('board', 'sample-board');
+  assert.equal(store.boardContents('sample-board').placements.length, 5);
+});
+
+test('search: partial words, short words, Chinese, symbols, title first', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Biology', p('The mitochondria makes energy, 100% "yes"')) });
+  store.createCard({ id: 'c2', doc: doc('Energy', p('记忆 and learning')) });
+  const ids = (q: string) => store.searchCards(q).map((c) => c.id);
+  assert.deepEqual(ids('chondr'), ['c1']);
+  assert.deepEqual(ids('energy'), ['c2', 'c1']);
+  assert.deepEqual(ids('记忆'), ['c2']);
+  assert.deepEqual(ids('100%'), ['c1']);
+  assert.deepEqual(ids('%'), ['c1']);
+  assert.deepEqual(ids('"yes"'), ['c1']);
+  assert.deepEqual(ids('energy nothing'), []);
+  assert.match(store.searchCards('makes')[0].snippet, /makes/);
+});
+
+test('export: unique safe names and a canvas that points at real files', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('What/why?') });
+  store.createCard({ id: 'c2', doc: doc('what why') });
+  store.createCard({ id: 'c3', doc: doc('') });
+  store.createCard({ id: 'c4', doc: doc('长'.repeat(200)) });
+  store.createBoard({ id: 'b1', name: 'My board' });
+  store.saveLayout('b1', {
+    rev: 1, placements: [place('p1', 'c1', { color: 5 }), place('p2', 'c2')], connections: [connect('k', 'p1', 'g')],
+    groups: [{ id: 'g', title: 'Group', x: 0, y: 0, w: 500, h: 500, color: 1 }],
+  });
+  const files = buildExport(store.exportData());
+  assert.ok(files['Cards/What why.md'] && files['Cards/what why 2.md'] && files['Cards/Untitled.md']);
+  assert.ok(Object.keys(files).every((f) => Buffer.byteLength(f.split('/').at(-1)!) <= 255));
+  const canvas = JSON.parse(files['Boards/My board.canvas']);
+  for (const node of canvas.nodes.filter((n: any) => n.type === 'file')) assert.ok(files[node.file]);
+  assert.deepEqual(canvas.nodes[0], { id: 'g', type: 'group', x: 0, y: 0, width: 500, height: 500, color: '1', label: 'Group' });
+  assert.deepEqual(canvas.nodes.slice(1).map((n: any) => n.color), ['5', undefined]);
+  assert.deepEqual(canvas.edges[0], { id: 'k', fromNode: 'p1', fromSide: 'right', toNode: 'g', toSide: 'left', label: 'why' });
+  assert.equal(JSON.parse(files['squirrel.json']).cards.length, 4);
+});
+
+test('backups: one a day, only after changes, old ones pruned, and they open', () => {
+  const { store, folder } = newStore();
+  const backups = join(folder, 'backups');
+  assert.equal(store.backupIfDue(), false);
+  store.createCard({ id: 'c1', doc: doc('Precious') });
+  assert.equal(store.backupIfDue(), true);
+  assert.equal(store.backupIfDue(), false);
+  for (let d = 10; d < 30; d++) writeFileSync(join(backups, `squirrel-2020-01-${d}.db`), '');
+  rmSync(join(backups, readdirSync(backups).find((f) => !f.includes('2020'))!));
+  store.backupNow();
+  store.updateCard('c1', { rev: 1, doc: doc('Precious 2') });
+  // Make sure the change is newer than every existing file, whatever the clock's resolution.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  store.updateCard('c1', { rev: 2, doc: doc('Precious 3') });
+  assert.equal(store.backupIfDue(), true);
+  const names = readdirSync(backups);
+  assert.equal(names.filter((n) => /\d\d\d\d-\d\d-\d\d\.db$/.test(n)).length, 14);
+  assert.equal(names.filter((n) => /-\d{6}\.db$/.test(n)).length, 1);
+  const newest = names.filter((n) => /\d\d\d\d-\d\d-\d\d\.db$/.test(n)).sort().at(-1)!;
+  const copy = new DatabaseSync(join(backups, newest), { readOnly: true });
+  assert.equal(copy.prepare('SELECT title FROM cards').get()!.title, 'Precious 3');
+  copy.close();
+});
