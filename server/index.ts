@@ -115,7 +115,7 @@ const vite = dev
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   console.error(error.code === 'EADDRINUSE'
-    ? `Port ${port} is already in use. Drey may already be running at http://localhost:${port}`
+    ? `Port ${port} is already in use. drey may already be running at http://localhost:${port}`
     : error.message);
   process.exit(1);
 });
@@ -127,7 +127,7 @@ const backup = () => {
 server.listen(port, '127.0.0.1', () => {
   backup();
   setInterval(backup, 60 * 60 * 1000).unref();
-  console.log(`Drey is running at http://localhost:${port}\nYour data is in ${dataFolder}`);
+  console.log(`drey is running at http://localhost:${port}\nYour data is in ${dataFolder}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

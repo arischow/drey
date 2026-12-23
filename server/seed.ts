@@ -15,7 +15,7 @@ const doc = (title: string, ...content: DocNode[]): DocNode => ({
   type: 'doc', content: [{ type: 'title', content: text(title) }, ...content],
 });
 
-/** A small example board, created only when Drey starts with no data. */
+/** A small example board, created only when drey starts with no data. */
 export function seed(store: Store) {
   const card = (id: string, d: DocNode) => store.createCard({ id, doc: d });
   card('sample-start', doc('Start here', tasks(

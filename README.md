@@ -1,4 +1,4 @@
-# Drey 🐿️
+# drey 🐿️
 
 A local-first whiteboard for learning. Write cards, lay them out on boards, and draw the connections between them.
 
@@ -43,14 +43,14 @@ Browser extensions that take over the keyboard, such as Vimium, get plain keys l
 
 Everything is in `data/drey.db`, an SQLite database. Git ignores the `data` folder. Set `DREY_DATA` to keep it somewhere else, and `PORT` to use another port.
 
-Drey copies the database to `data/backups` once a day when something has changed, and before a new version changes how data is stored. These copies are on the same disk, so back up the folder elsewhere too.
+drey copies the database to `data/backups` once a day when something has changed, and before a new version changes how data is stored. These copies are on the same disk, so back up the folder elsewhere too.
 
 To go back to a backup:
 
-1. Stop Drey.
+1. Stop drey.
 2. Move `drey.db`, `drey.db-wal` and `drey.db-shm` out of `data`. The last two may not exist.
 3. Copy the backup into `data` and name it `drey.db`.
-4. Start Drey.
+4. Start drey.
 
 Settings can also export everything as Markdown files and [JSON Canvas](https://jsoncanvas.org) boards.
 

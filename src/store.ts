@@ -78,7 +78,7 @@ async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
   try {
     return await work();
   } catch (error) {
-    toast(error instanceof ApiError ? `${error.message}.` : 'Drey isn’t responding. Check that it’s still running in your terminal.');
+    toast(error instanceof ApiError ? `${error.message}.` : 'drey isn’t responding. Check that it’s still running in your terminal.');
     return undefined;
   }
 }

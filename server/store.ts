@@ -108,7 +108,7 @@ export class Store {
     this.db = new DatabaseSync(join(dataFolder, 'drey.db'));
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
     const version = this.db.prepare('PRAGMA user_version').get()!.user_version as number;
-    if (version > SCHEMA_VERSION) throw new Error('This data was saved by a newer version of Drey.');
+    if (version > SCHEMA_VERSION) throw new Error('This data was saved by a newer version of drey.');
     this.isNew = version === 0;
     if (this.isNew) {
       this.transaction(() => {
