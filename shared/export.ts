@@ -64,6 +64,6 @@ export function buildExport(data: ExportData): Record<string, string> {
     files[`Boards/${boardName(board.name)}.canvas`] = JSON.stringify(canvas, null, 2);
   }
 
-  files['squirrel.json'] = JSON.stringify({ format: 'squirrel', version: 2, ...data }, null, 2);
+  files['drey.json'] = JSON.stringify({ format: 'drey', version: 2, ...data }, null, 2);
   return files;
 }

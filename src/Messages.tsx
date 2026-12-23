@@ -6,7 +6,7 @@ export function Messages() {
   const failing = useStore((s) => s.saveState === 'failing');
   return (
     <>
-      {failing && <p className="banner" role="alert">Your changes aren’t saving. Check that Squirrel is still running in your terminal, and keep this window open. It keeps trying.</p>}
+      {failing && <p className="banner" role="alert">Your changes aren’t saving. Check that Drey is still running in your terminal, and keep this window open. It keeps trying.</p>}
       {toast && (
         <div className="toast" role="status" key={toast.id}>
           {toast.text}

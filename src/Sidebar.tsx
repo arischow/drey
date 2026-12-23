@@ -12,7 +12,7 @@ export function Sidebar({ onSettings }: { onSettings: () => void }) {
 
   return (
     <nav className="sidebar" aria-label="Pages">
-      <header className="brand"><span aria-hidden="true">🐿️</span> Squirrel</header>
+      <header className="brand"><span aria-hidden="true">🐿️</span> Drey</header>
 
       <div className="row" data-current={gallery || undefined}>
         <button type="button" className="row-main" aria-current={gallery ? 'page' : undefined} onClick={openGallery}><Icon name="cards" /> All cards</button>

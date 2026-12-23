@@ -60,7 +60,7 @@ const saver = new Saver((saveState) => {
 });
 /** Cards that exist here but have not reached the database yet. */
 const unsaved = new Set<string>();
-const otherTabs = new BroadcastChannel('squirrel');
+const otherTabs = new BroadcastChannel('drey');
 const tell = (message: { type: 'card' | 'board' | 'lists'; id?: string }) => otherTabs.postMessage(message);
 
 /* ---------- Messages ---------- */
@@ -78,7 +78,7 @@ async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
   try {
     return await work();
   } catch (error) {
-    toast(error instanceof ApiError ? `${error.message}.` : 'Squirrel isn’t responding. Check that it’s still running in your terminal.');
+    toast(error instanceof ApiError ? `${error.message}.` : 'Drey isn’t responding. Check that it’s still running in your terminal.');
     return undefined;
   }
 }
@@ -284,7 +284,7 @@ function showBoard(boardId: string, focusCardId: string | null) {
   // A card open over the gallery closes with it. One at the side stays open from board to board.
   set((s) => ({ gallery: false, focusCardId, panelCardId: s.gallery ? null : s.panelCardId }));
   history.replaceState(null, '', `#${boardId}`);
-  localStorage.setItem('squirrel:board', boardId);
+  localStorage.setItem('drey:board', boardId);
 }
 
 export function openGallery() {
@@ -304,7 +304,7 @@ export async function start() {
     return set({ loaded: true });
   }
   refreshLibrary(0);
-  const wanted = [location.hash.slice(1), localStorage.getItem('squirrel:board')];
+  const wanted = [location.hash.slice(1), localStorage.getItem('drey:board')];
   const first = boards.find((b) => b.id === wanted[0]) ?? boards.find((b) => b.id === wanted[1]) ?? boards[0];
   if (first) await openBoard(first.id);
   set({ loaded: true });

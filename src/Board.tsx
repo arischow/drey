@@ -19,7 +19,7 @@ const edgeTypes = { link: Link };
 const edgeDefaults = { markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: 'var(--line)' } };
 const fitOptions = { maxZoom: 1, padding: '8%' as const, duration: 250 };
 
-const viewportKey = (boardId: string) => `squirrel:view:${boardId}`;
+const viewportKey = (boardId: string) => `drey:view:${boardId}`;
 function savedViewport(boardId: string): Viewport | undefined {
   try {
     const v = JSON.parse(localStorage.getItem(viewportKey(boardId)) ?? 'null');

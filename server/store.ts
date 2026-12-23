@@ -105,10 +105,10 @@ export class Store {
   constructor(dataFolder: string) {
     this.backupFolder = join(dataFolder, 'backups');
     mkdirSync(this.backupFolder, { recursive: true });
-    this.db = new DatabaseSync(join(dataFolder, 'squirrel.db'));
+    this.db = new DatabaseSync(join(dataFolder, 'drey.db'));
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
     const version = this.db.prepare('PRAGMA user_version').get()!.user_version as number;
-    if (version > SCHEMA_VERSION) throw new Error('This data was saved by a newer version of Squirrel.');
+    if (version > SCHEMA_VERSION) throw new Error('This data was saved by a newer version of Drey.');
     this.isNew = version === 0;
     if (this.isNew) {
       this.transaction(() => {
@@ -382,7 +382,7 @@ export class Store {
 
   backups(): BackupInfo {
     const files = readdirSync(this.backupFolder)
-      .filter((name) => /^squirrel-.*\.db$/.test(name))
+      .filter((name) => /^drey-.*\.db$/.test(name))
       .map((name) => {
         const s = statSync(join(this.backupFolder, name));
         return { name, size: s.size, createdAt: s.mtimeMs };
@@ -400,17 +400,17 @@ export class Store {
   }
 
   backupNow(now = new Date()) {
-    this.backupTo(`squirrel-${localDate(now)}-${now.toTimeString().slice(0, 8).replaceAll(':', '')}.db`);
+    this.backupTo(`drey-${localDate(now)}-${now.toTimeString().slice(0, 8).replaceAll(':', '')}.db`);
   }
 
   /** At most one automatic copy a day, only when something changed. Keeps the newest 14; manual copies are never removed. */
   backupIfDue(now = new Date(), keep = 14): boolean {
-    const name = `squirrel-${localDate(now)}.db`;
+    const name = `drey-${localDate(now)}.db`;
     const { files } = this.backups();
     const changedAt = Number(this.get("SELECT value FROM meta WHERE key = 'changed_at'")?.value ?? 0);
     if (files.some((f) => f.name === name) || changedAt <= (files[0]?.createdAt ?? 0)) return false;
     this.backupTo(name);
-    const automatic = readdirSync(this.backupFolder).filter((n) => /^squirrel-\d{4}-\d\d-\d\d\.db$/.test(n)).sort().reverse();
+    const automatic = readdirSync(this.backupFolder).filter((n) => /^drey-\d{4}-\d\d-\d\d\.db$/.test(n)).sort().reverse();
     for (const old of automatic.slice(keep)) rmSync(join(this.backupFolder, old));
     return true;
   }

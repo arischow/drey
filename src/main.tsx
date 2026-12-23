@@ -18,7 +18,7 @@ function App() {
   const panelCardId = useStore((s) => s.panelCardId);
   const [settings, setSettings] = useState(false);
   const page = gallery ? 'All cards' : board?.name;
-  useEffect(() => { document.title = page ? `${page} – Squirrel` : 'Squirrel'; }, [page]);
+  useEffect(() => { document.title = page ? `${page} – Drey` : 'Drey'; }, [page]);
   return (
     <>
       <div className="app">

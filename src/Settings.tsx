@@ -17,7 +17,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
     void saveEverything().then(async () => {
       setBackups(await api.backups());
       setTrash(await api.trash());
-    }).catch(() => setNote('Couldn’t load your backups and trash. Check that Squirrel is still running in your terminal.'));
+    }).catch(() => setNote('Couldn’t load your backups and trash. Check that Drey is still running in your terminal.'));
   }, []);
 
   const download = async () => {
@@ -46,7 +46,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
         <section>
           <h3>Backups</h3>
-          <p>Squirrel copies your data once a day when something has changed, and keeps the last 14 of those copies. Copies you make yourself are never removed.</p>
+          <p>Drey copies your data once a day when something has changed, and keeps the last 14 of those copies. Copies you make yourself are never removed.</p>
           <button type="button" className="button" onClick={async () => {
             setNote('');
             const complete = await saveEverything();
@@ -54,7 +54,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
               setBackups(await api.backupNow());
               setNote(complete ? 'Backed up.' : 'Backed up, except your last changes, which haven’t saved yet.');
             } catch {
-              setNote('The backup failed. Check that Squirrel is still running and that there’s free disk space.');
+              setNote('The backup failed. Check that Drey is still running and that there’s free disk space.');
             }
           }}>Back up now</button>
           {!!backups?.files.length && (
@@ -71,7 +71,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
                   <span>{item.title || 'Untitled'} <span className="hint">{item.kind}, {when.format(item.deletedAt)}</span></span>
                   <button type="button" className="button quiet" onClick={async () => {
                     const done = await restore(item.kind, item.id);
-                    setNote(done ? `Restored “${item.title || 'Untitled'}”.` : 'That couldn’t be restored. Check that Squirrel is still running in your terminal.');
+                    setNote(done ? `Restored “${item.title || 'Untitled'}”.` : 'That couldn’t be restored. Check that Drey is still running in your terminal.');
                     if (done) setTrash(await api.trash());
                   }}>Restore</button>
                 </li>

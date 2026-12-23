@@ -7,13 +7,13 @@ import { seed } from './seed.ts';
 import { HttpError, localDate, Store } from './store.ts';
 
 const root = resolve(import.meta.dirname, '..');
-const dataFolder = resolve(process.env.SQUIRREL_DATA ?? join(root, 'data'));
+const dataFolder = resolve(process.env.DREY_DATA ?? join(root, 'data'));
 const port = Number(process.env.PORT ?? 4417);
 const dev = process.argv.includes('--dev');
 const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 
 const store = new Store(dataFolder);
-if (store.isNew && !process.env.SQUIRREL_EMPTY) seed(store);
+if (store.isNew && !process.env.DREY_EMPTY) seed(store);
 
 async function readJson(req: IncomingMessage): Promise<any> {
   const chunks: Buffer[] = [];
@@ -61,7 +61,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
       const zip = zipSync(Object.fromEntries(files.map(([path, content]) => [path, strToU8(content)])));
       res.writeHead(200, {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="squirrel-export-${localDate(new Date())}.zip"`,
+        'Content-Disposition': `attachment; filename="drey-export-${localDate(new Date())}.zip"`,
       });
       return res.end(zip);
     }
@@ -115,7 +115,7 @@ const vite = dev
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   console.error(error.code === 'EADDRINUSE'
-    ? `Port ${port} is already in use. Squirrel may already be running at http://localhost:${port}`
+    ? `Port ${port} is already in use. Drey may already be running at http://localhost:${port}`
     : error.message);
   process.exit(1);
 });
@@ -127,7 +127,7 @@ const backup = () => {
 server.listen(port, '127.0.0.1', () => {
   backup();
   setInterval(backup, 60 * 60 * 1000).unref();
-  console.log(`Squirrel is running at http://localhost:${port}\nYour data is in ${dataFolder}`);
+  console.log(`Drey is running at http://localhost:${port}\nYour data is in ${dataFolder}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

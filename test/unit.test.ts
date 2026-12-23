@@ -19,7 +19,7 @@ after(() => {
   folders.forEach((f) => rmSync(f, { recursive: true, force: true }));
 });
 function newStore() {
-  const folder = mkdtempSync(join(tmpdir(), 'squirrel-test-'));
+  const folder = mkdtempSync(join(tmpdir(), 'drey-test-'));
   folders.push(folder);
   const store = new Store(folder);
   open.push(store);
@@ -97,7 +97,7 @@ test('data from the first version keeps its colours, and is backed up before it 
     store.createBoard({ id: b, name: b });
     store.saveLayout(b, { rev: 1, placements: [place(`${b}-p`, 'c1')], groups: [], connections: [] });
   }
-  const old = new DatabaseSync(join(folder, 'squirrel.db'));
+  const old = new DatabaseSync(join(folder, 'drey.db'));
   old.exec("ALTER TABLE placements DROP COLUMN color; ALTER TABLE cards ADD COLUMN color INTEGER NOT NULL DEFAULT 0; UPDATE cards SET color = 4; PRAGMA user_version = 1");
   old.close();
   const upgraded = new Store(folder);
@@ -216,7 +216,7 @@ test('export: unique safe names and a canvas that points at real files', () => {
   assert.deepEqual(canvas.nodes[0], { id: 'g', type: 'group', x: 0, y: 0, width: 500, height: 500, color: '1', label: 'Group' });
   assert.deepEqual(canvas.nodes.slice(1).map((n: any) => n.color), ['5', undefined]);
   assert.deepEqual(canvas.edges[0], { id: 'k', fromNode: 'p1', fromSide: 'right', toNode: 'g', toSide: 'left', label: 'why' });
-  assert.equal(JSON.parse(files['squirrel.json']).cards.length, 4);
+  assert.equal(JSON.parse(files['drey.json']).cards.length, 4);
 });
 
 test('a new card goes to the middle of the view, or to the closest free spot around it', () => {
@@ -240,7 +240,7 @@ test('backups: one a day, only after changes, old ones pruned, and they open', (
   store.createCard({ id: 'c1', doc: doc('Precious') });
   assert.equal(store.backupIfDue(), true);
   assert.equal(store.backupIfDue(), false);
-  for (let d = 10; d < 30; d++) writeFileSync(join(backups, `squirrel-2020-01-${d}.db`), '');
+  for (let d = 10; d < 30; d++) writeFileSync(join(backups, `drey-2020-01-${d}.db`), '');
   rmSync(join(backups, readdirSync(backups).find((f) => !f.includes('2020'))!));
   store.backupNow();
   store.updateCard('c1', { rev: 1, doc: doc('Precious 2') });

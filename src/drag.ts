@@ -1,6 +1,6 @@
 import type { DragEvent } from 'react';
 
-export const CARD_DRAG = 'application/x-squirrel-card';
+export const CARD_DRAG = 'application/x-drey-card';
 
 /** Lets a card be dragged onto the board or onto a board's name. */
 export function dragCard(e: DragEvent, card: { id: string; title: string }) {
