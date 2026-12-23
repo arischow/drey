@@ -179,6 +179,9 @@ main { position: relative; flex: 1; min-width: 0; }
 .card-text h1:not(.card-title) { font-size: 1.12em; } .card-text h2 { font-size: 1.03em; } .card-text h3 { font-size: 1em; color: var(--muted); }
 .card-text p:empty::before { content: '\200b'; }
 .card-text :is(ul, ol) { padding-left: 1.4em; }
+/* Said outright because a card can itself sit inside a list, which would change its bullets. */
+.card-text ul { list-style: disc; }
+.card-text li ul { list-style: circle; }
 .card-text li > * { margin: 0; }
 .card-text li + li { margin-top: .15em; }
 .card-text ul[data-type='taskList'] { list-style: none; padding: 0; }

@@ -1,0 +1,65 @@
+# Squirrel 🐿️
+
+A local-first whiteboard for learning. Write cards, lay them out on boards, and draw the connections between them.
+
+## Start
+
+Needs Node 24 or newer and pnpm.
+
+```sh
+pnpm install
+pnpm start
+```
+
+Then open <http://localhost:4417>. Stop it with Ctrl+C.
+
+## How it works
+
+- **A card is a piece of writing.** It doesn't belong to a board. *All cards* lists every card, including ones that aren't on any board.
+- **A board is an arrangement of cards.** The same card can be on many boards, and editing it changes it everywhere. Its place, size and colour belong to the board, so it can look different on each one.
+- Removing a card from a board, or deleting the board, keeps the card. Deleting a card moves it to the trash in Settings.
+
+## Shortcuts
+
+| Key | |
+| --- | --- |
+| N | New card |
+| Double-click | New card on the board, or edit the card you click |
+| Enter | Edit the selected card or label |
+| Esc | Stop editing |
+| Delete | Remove from the board |
+| ⌘Z, ⇧⌘Z | Undo and redo on the board |
+| ⌘K | Search cards |
+| ⌘A, ⌘G | Select everything, group the selection |
+| ⇧1 | Show the whole board |
+
+Drag on empty space to select, and scroll with two fingers to move around. Hold ⌘ or ⇧ and click to select more cards.
+
+Browser extensions that take over the keyboard, such as Vimium, get plain keys like N first. Exclude `localhost:4417` in the extension to use them here.
+
+## Your data
+
+Everything is in `data/squirrel.db`, an SQLite database. Git ignores the `data` folder. Set `SQUIRREL_DATA` to keep it somewhere else, and `PORT` to use another port.
+
+Squirrel copies the database to `data/backups` once a day when something has changed, and before a new version changes how data is stored. These copies are on the same disk, so back up the folder elsewhere too.
+
+To go back to a backup:
+
+1. Stop Squirrel.
+2. Move `squirrel.db`, `squirrel.db-wal` and `squirrel.db-shm` out of `data`. The last two may not exist.
+3. Copy the backup into `data` and name it `squirrel.db`.
+4. Start Squirrel.
+
+Settings can also export everything as Markdown files and [JSON Canvas](https://jsoncanvas.org) boards.
+
+## Development
+
+```sh
+pnpm dev        # reloads as you edit
+pnpm test
+pnpm typecheck
+```
+
+- `server/`: the database (`store.ts`) and a small HTTP API that only this computer can reach
+- `shared/`: types, Markdown and export, used by both sides
+- `src/`: the React app. `store.ts` holds its state and saving
