@@ -423,5 +423,8 @@ function snippet(body: string, terms: string[]): string {
   const flat = body.replace(/\s+/g, ' ');
   const hits = terms.map((t) => flat.toLowerCase().indexOf(t.toLowerCase())).filter((i) => i >= 0);
   const start = hits.length ? Math.max(0, Math.min(...hits) - 30) : 0;
-  return (start ? '…' : '') + flat.slice(start, start + 140);
+  let end = start + 140;
+  // End after a whole word, unless the text has no spaces, as in Chinese.
+  if (end < flat.length) end = Math.max(flat.lastIndexOf(' ', end), end - 20);
+  return (start ? '…' : '') + flat.slice(start, end).trimEnd() + (end < flat.length ? '…' : '');
 }

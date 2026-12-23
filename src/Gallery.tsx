@@ -1,10 +1,10 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { DocNode } from '../shared/types.ts';
 import { typing } from './Board.tsx';
+import { dragCard } from './drag.ts';
 import { CardText } from './editor.tsx';
 import { Icon } from './icons.tsx';
-import { dragCard, SearchBox } from './Sidebar.tsx';
-import { createLooseCard, openPanel, showMore, useStore } from './store.ts';
+import { createLooseCard, openPanel, search, showMore, useStore } from './store.ts';
 
 /** Every card, on its own terms: no board, no position and no colour. */
 export function Gallery() {
@@ -41,6 +41,27 @@ export function Gallery() {
         {!library.length && <p className="empty">{query ? `No cards mention “${query}”.` : 'Cards you write show up here. They don’t need a board.'}</p>}
       </div>
     </div>
+  );
+}
+
+function SearchBox() {
+  const query = useStore((s) => s.query);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      input.current?.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <label className="search">
+      <Icon name="search" />
+      <input ref={input} type="search" value={query} placeholder="Search cards" aria-label="Search cards" title="⌘K"
+        onChange={(e) => search(e.target.value)} />
+    </label>
   );
 }
 

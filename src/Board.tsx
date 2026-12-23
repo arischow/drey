@@ -2,11 +2,13 @@ import {
   Background, BackgroundVariant, ConnectionMode, MarkerType, NodeToolbar, Position, ReactFlow, SelectionMode, useReactFlow, useViewport,
   type OnConnectEnd, type Viewport,
 } from '@xyflow/react';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { CARD_WIDTH } from '../shared/layout.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CARD_WIDTH, spotInView } from '../shared/layout.ts';
 import type { Side } from '../shared/types.ts';
+import { CARD_DRAG } from './drag.ts';
 import { Icon, IconButton } from './icons.tsx';
 import { CardOnBoard, Colors, Link, Section } from './nodes.tsx';
+import { Picker } from './Picker.tsx';
 import {
   beginDrag, changeEdges, changeNodes, connect, createCard, createSection, edit, endChange, heightOf, placeCard, redo,
   removeFromBoard, selectAll, selectCard, setColor, stopEditing, undo, useStore, view, widthOf, type BoardNode, type LinkEdge,
@@ -16,7 +18,6 @@ const nodeTypes = { card: CardOnBoard, section: Section };
 const edgeTypes = { link: Link };
 const edgeDefaults = { markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: 'var(--line)' } };
 const fitOptions = { maxZoom: 1, padding: '8%' as const, duration: 250 };
-export const CARD_DRAG = 'application/x-squirrel-card';
 
 const viewportKey = (boardId: string) => `squirrel:view:${boardId}`;
 function savedViewport(boardId: string): Viewport | undefined {
@@ -52,15 +53,28 @@ export function Board({ boardId }: { boardId: string }) {
     const r = wrapper.current!.getBoundingClientRect();
     return flow.screenToFlowPosition({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
   }, [flow]);
-  useEffect(() => { view.middle = middle; }, [middle]);
-  const newCard = useCallback(() => {
+  const spot = useCallback(() => {
+    const cards = useStore.getState().nodes.filter((n) => n.type === 'card');
+    const r = wrapper.current!.getBoundingClientRect();
+    const from = flow.screenToFlowPosition({ x: r.left, y: r.top });
+    // The toolbar covers the bottom edge.
+    const to = flow.screenToFlowPosition({ x: r.right, y: r.bottom - 60 });
+    const free = spotInView(cards.map((n) => ({ ...n.position, w: widthOf(n), h: heightOf(n) })), { ...from, w: to.x - from.x, h: to.y - from.y });
+    if (free) return free;
+    // No room: go on top, but not exactly over another card.
     const at = middle();
-    // Step aside so that pressing the button repeatedly doesn't stack cards exactly on top of each other.
-    const taken = (x: number, y: number) => useStore.getState().nodes.some((n) => n.type === 'card' && Math.abs(n.position.x - x) < 8 && Math.abs(n.position.y - y) < 8);
     let [x, y] = [at.x - CARD_WIDTH / 2, at.y - 60];
-    while (taken(x, y)) { x += 28; y += 28; }
-    createCard({ x, y });
-  }, [middle]);
+    while (cards.some((n) => Math.abs(n.position.x - x) < 8 && Math.abs(n.position.y - y) < 8)) { x += 28; y += 28; }
+    return { x, y };
+  }, [flow, middle]);
+  useEffect(() => { view.spot = spot; }, [spot]);
+  const newCard = useCallback(() => createCard(spot()), [spot]);
+  const [picking, setPicking] = useState(false);
+  const togglePicker = useCallback(() => {
+    stopEditing();
+    setPicking((open) => !open);
+  }, []);
+  const closePicker = useCallback(() => setPicking(false), []);
 
   useEffect(() => {
     if (!focusCardId) return;
@@ -72,12 +86,14 @@ export function Board({ boardId }: { boardId: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typing(e.target) || e.isComposing || document.querySelector('dialog[open]')) return;
-      const s = useStore.getState();
-      const picked = s.nodes.filter((n) => n.selected);
+      if (e.isComposing || document.querySelector('dialog[open]')) return;
       const command = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const run = (work: () => void) => { e.preventDefault(); work(); };
+      if (command && key === 'k') return run(togglePicker);
+      if (typing(e.target)) return;
+      const s = useStore.getState();
+      const picked = s.nodes.filter((n) => n.selected);
       if (command && key === 'z') run(e.shiftKey ? redo : undo);
       else if (command && key === 'y') run(redo);
       else if (command && key === 'a') run(selectAll);
@@ -98,7 +114,7 @@ export function Board({ boardId }: { boardId: string }) {
     // Runs before React Flow's own handlers, which also react to Enter and Backspace.
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [flow, newCard]);
+  }, [flow, newCard, togglePicker]);
 
   const onConnectEnd = useCallback<OnConnectEnd>((_event, state) => {
     // `toHandle` is set when the line was dropped on a dot, which onConnect already handled.
@@ -178,7 +194,8 @@ export function Board({ boardId }: { boardId: string }) {
         <SelectionBar />
       </ReactFlow>
       {!nodes.length && <p className="board-hint">Double-click anywhere to write your first card</p>}
-      <BottomBar newCard={newCard} newGroup={() => { const at = middle(); createSection([], { x: at.x - 210, y: at.y - 150 }); }} />
+      {picking && <Picker onClose={closePicker} />}
+      <BottomBar newCard={newCard} picking={picking} togglePicker={togglePicker} newGroup={() => { const at = middle(); createSection([], { x: at.x - 210, y: at.y - 150 }); }} />
     </div>
   );
 }
@@ -201,22 +218,28 @@ function SelectionBar() {
   );
 }
 
-function BottomBar({ newCard, newGroup }: { newCard: () => void; newGroup: () => void }) {
+function BottomBar({ newCard, picking, togglePicker, newGroup }:
+  { newCard: () => void; picking: boolean; togglePicker: () => void; newGroup: () => void }) {
   const flow = useReactFlow();
   const { zoom } = useViewport();
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
   return (
     <div className="bottom-bar" role="toolbar" aria-label="Board tools">
-      <button type="button" className="button primary" onClick={newCard} title="New card (N)"><Icon name="plus" /> New card</button>
-      <button type="button" className="button quiet" onClick={newGroup}><Icon name="group" /> New group</button>
+      <button type="button" className="button primary" onClick={newCard} title="New card (N)"><Icon name="plus" /> <span>New card</span></button>
+      {/* Leaving the focus where it is lets this button close the list instead of closing and reopening it. */}
+      <button type="button" className="button quiet" onMouseDown={(e) => e.preventDefault()} onClick={togglePicker} aria-expanded={picking}
+        title="Add a card you already have, or find one on this board (⌘K)"><Icon name="existing" /> <span>Add existing</span></button>
+      <button type="button" className="button quiet" onClick={newGroup} title="New group"><Icon name="group" /> <span>New group</span></button>
       <span className="divider" />
       <IconButton icon="undo" label="Undo" disabled={!canUndo} onClick={undo} />
       <IconButton icon="redo" label="Redo" disabled={!canRedo} onClick={redo} />
       <span className="divider" />
-      <IconButton icon="minus" label="Zoom out" onClick={() => void flow.zoomOut({ duration: 150 })} />
-      <button type="button" className="zoom" title="Back to 100%" onClick={() => void flow.zoomTo(1, { duration: 200 })}>{Math.round(zoom * 100)}%</button>
-      <IconButton icon="plus" label="Zoom in" onClick={() => void flow.zoomIn({ duration: 150 })} />
+      <span className="zoom-part">
+        <IconButton icon="minus" label="Zoom out" onClick={() => void flow.zoomOut({ duration: 150 })} />
+        <button type="button" className="zoom" title="Back to 100%" onClick={() => void flow.zoomTo(1, { duration: 200 })}>{Math.round(zoom * 100)}%</button>
+        <IconButton icon="plus" label="Zoom in" onClick={() => void flow.zoomIn({ duration: 150 })} />
+      </span>
       <IconButton icon="fit" label="Show everything (Shift 1)" onClick={() => void flow.fitView(fitOptions)} />
     </div>
   );

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { CARD_WIDTH } from '../shared/layout.ts';
 import { api } from './api.ts';
 import { CardEditor, CardText } from './editor.tsx';
 import { Icon, IconButton } from './icons.tsx';
@@ -25,10 +24,6 @@ export function Panel({ cardId }: { cardId: string }) {
   const isOn = (id: string) => (id === board?.id ? here : !!saved?.includes(id));
   const places = boards.filter((b) => isOn(b.id));
   const free = boards.filter((b) => !isOn(b.id));
-  const add = () => {
-    const at = view.middle();
-    void placeCard(cardId, { x: at.x - CARD_WIDTH / 2, y: at.y - 60 });
-  };
   return (
     <aside className="panel" aria-label="Card">
       <header>
@@ -50,7 +45,7 @@ export function Panel({ cardId }: { cardId: string }) {
             ))}</ul>
           : saved && <p className="hint">Not on any board.</p>}
         <div className="panel-add">
-          {!gallery && board && !here && <button type="button" className="button" onClick={add}><Icon name="plus" /> Add to “{board.name}”</button>}
+          {!gallery && board && !here && <button type="button" className="button" onClick={() => void placeCard(cardId, view.spot())}><Icon name="plus" /> Add to “{board.name}”</button>}
           {saved && free.some((b) => gallery || b.id !== board?.id) && (
             <select className="button" value="" aria-label="Add to a board" onChange={(e) => void addToBoard(e.target.value, cardId)}>
               <option value="" disabled>{gallery || here ? 'Add to a board…' : 'Another board…'}</option>

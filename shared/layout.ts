@@ -14,3 +14,22 @@ export function freeSpot({ placements, groups }: Pick<Layout, 'placements' | 'gr
   // Always ends: below the lowest card everything is free.
   for (let y = top; ; y += gap) for (let x = left; x + w <= right; x += w + gap) if (free(x, y)) return { x, y };
 }
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/** The free spot for a card closest to the middle of what is in view, or nothing when there is no room. */
+export function spotInView(taken: Box[], view: Box, w = CARD_WIDTH, h = 120, gap = 16): { x: number; y: number } | undefined {
+  const start = { x: view.x + (view.w - w) / 2, y: view.y + (view.h - h) / 2 };
+  let best: { x: number; y: number; far: number } | undefined;
+  const step = Math.max(20, view.w / 60);
+  const across = Math.floor((view.w - w) / 2 / step);
+  const down = Math.floor((view.h - h) / 2 / step);
+  for (let j = -down; j <= down; j++) {
+    for (let i = -across; i <= across; i++) {
+      const [x, y, far] = [start.x + i * step, start.y + j * step, Math.hypot(i, j)];
+      if (best && far >= best.far) continue;
+      if (taken.every((t) => x + w + gap <= t.x || t.x + t.w + gap <= x || y + h + gap <= t.y || t.y + t.h + gap <= y)) best = { x, y, far };
+    }
+  }
+  return best && { x: best.x, y: best.y };
+}

@@ -23,7 +23,7 @@ export function seed(store: Store) {
     'Double-click a card to edit it',
     'Drag from a dot on a card’s edge to connect it',
     'Drop that line on an empty spot to make a new, connected card',
-    'Drag any card in from the list on the left',
+    'Press ⌘K to add a card you already have',
   )));
   card('sample-forgetting', doc('Forgetting curve',
     p('We lose much of what we learn soon after learning it, and then the loss slows down.'),

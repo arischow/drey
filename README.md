@@ -29,7 +29,7 @@ Then open <http://localhost:4417>. Stop it with Ctrl+C.
 | Esc | Stop editing |
 | Delete | Remove from the board |
 | ⌘Z, ⇧⌘Z | Undo and redo on the board |
-| ⌘K | Search cards |
+| ⌘K | Add a card you already have, or find one on the board. Searches in *All cards* |
 | ⌘A, ⌘G | Select everything, group the selection |
 | ⇧1 | Show the whole board |
 

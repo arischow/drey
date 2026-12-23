@@ -51,8 +51,8 @@ const set = useStore.setState;
 
 const HISTORY = 100;
 export const newId = () => crypto.randomUUID();
-/** Set by the open board, so other parts of the app can ask where its middle is. */
-export const view = { middle: (): XYPosition => ({ x: 0, y: 0 }) };
+/** Set by the open board: where a new card should go to land in the middle of the screen. */
+export const view = { spot: (): XYPosition => ({ x: 0, y: 0 }) };
 
 const saver = new Saver((saveState) => {
   if (get().saveState !== saveState) set({ saveState });

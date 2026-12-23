@@ -8,7 +8,7 @@ import { seed } from '../server/seed.ts';
 import { Store } from '../server/store.ts';
 import { bodyText, isBlank } from '../shared/doc.ts';
 import { buildExport } from '../shared/export.ts';
-import { freeSpot } from '../shared/layout.ts';
+import { freeSpot, spotInView } from '../shared/layout.ts';
 import { docToMarkdown } from '../shared/markdown.ts';
 import type { DocNode } from '../shared/types.ts';
 
@@ -193,6 +193,8 @@ test('search: partial words, short words, Chinese, symbols, title first', () => 
   assert.deepEqual(ids('"yes"'), ['c1']);
   assert.deepEqual(ids('energy nothing'), []);
   assert.match(store.searchCards('makes')[0].snippet, /makes/);
+  store.createCard({ id: 'long', doc: doc('Long', p('wording '.repeat(40))) });
+  assert.match(store.searchCards('wording')[0].snippet, /^(wording )+wording…$/);
 });
 
 test('export: unique safe names and a canvas that points at real files', () => {
@@ -215,6 +217,20 @@ test('export: unique safe names and a canvas that points at real files', () => {
   assert.deepEqual(canvas.nodes.slice(1).map((n: any) => n.color), ['5', undefined]);
   assert.deepEqual(canvas.edges[0], { id: 'k', fromNode: 'p1', fromSide: 'right', toNode: 'g', toSide: 'left', label: 'why' });
   assert.equal(JSON.parse(files['squirrel.json']).cards.length, 4);
+});
+
+test('a new card goes to the middle of the view, or to the closest free spot around it', () => {
+  const view = { x: 1000, y: -500, w: 1200, h: 800 };
+  assert.deepEqual(spotInView([], view), { x: 1460, y: -160 });
+  const taken = [{ x: 1460, y: -200, w: 280, h: 200 }];
+  for (let i = 0; i < 6; i++) {
+    const at = spotInView(taken, view)!;
+    assert.ok(at.x >= view.x && at.x + 280 <= view.x + view.w && at.y >= view.y && at.y + 120 <= view.y + view.h, 'in view');
+    assert.ok(taken.every((t) => at.x + 280 <= t.x || t.x + t.w <= at.x || at.y + 120 <= t.y || t.y + t.h <= at.y), 'covers nothing');
+    taken.push({ ...at, w: 280, h: 120 });
+  }
+  assert.equal(spotInView([{ x: 0, y: -2000, w: 5000, h: 5000 }], view), undefined);
+  assert.equal(spotInView([], { ...view, w: 200, h: 90 }), undefined);
 });
 
 test('backups: one a day, only after changes, old ones pruned, and they open', () => {

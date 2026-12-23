@@ -14,6 +14,7 @@ const PATHS = {
   remove: 'M5 12h14',
   card: 'M5 5h14v14H5zM8 9h8M8 13h5',
   cards: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  existing: 'M4 8V4h12v4M4 8v8h4M8 8h12v12H8zM14 11v6M11 14h6',
   target: 'M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM12 3v4M12 17v4M3 12h4M17 12h4',
   bullets: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   numbers: 'M10 6h10M10 12h10M10 18h10M4 4.5L5.5 4v4M4 8h3M4 14.5c0-2 3-2 3-.3C7 15.500 4 17 4 18.500h3',
