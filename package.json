@@ -11,6 +11,7 @@
     "start": "vite build --logLevel warn && node --disable-warning=ExperimentalWarning server/index.ts",
     "dev": "node --disable-warning=ExperimentalWarning server/index.ts --dev",
     "build": "vite build",
+    "mac": "sh mac/build.sh",
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test test/unit.test.ts"
   },
