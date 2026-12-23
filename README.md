@@ -25,9 +25,9 @@ Then open <http://localhost:4417>. Stop it with Ctrl+C.
 
 | Key | |
 | --- | --- |
-| N | New card |
+| C or N | New card |
 | Double-click | New card on the board, or edit the card you click |
-| Enter | Edit the selected card or label |
+| Enter | Edit the selected card, group name or connection label |
 | Esc | Stop editing. In *All cards*, press it again to close the card |
 | Delete | Remove from the board |
 | ⌘Z, ⇧⌘Z | Undo and redo on the board |
@@ -37,7 +37,7 @@ Then open <http://localhost:4417>. Stop it with Ctrl+C.
 
 Drag on empty space to select, and scroll with two fingers to move around. Hold ⌘ or ⇧ and click to select more cards.
 
-Browser extensions that take over the keyboard, such as Vimium, get plain keys like N first. Exclude `localhost:4417` in the extension to use them here.
+Vimium uses N for its own search, so press C with it. To give Drey all its keys, exclude `localhost:4417` in Vimium.
 
 ## Your data
 

@@ -26,7 +26,8 @@ interface State {
   /** Bumped when a card's text was replaced from outside, so open editors reload it. */
   epochs: Record<string, number>;
   editing: Editing;
-  editingEdge: string | null;
+  /** The connection or group whose label is being edited. */
+  editingLabel: string | null;
   /** The card open at the side of a board, or in a window over the gallery. */
   panelCardId: string | null;
   /** Every card that matches `query`. */
@@ -44,7 +45,7 @@ interface State {
 
 const PAGE = 300;
 export const useStore = create<State>(() => ({
-  boards: [], board: null, gallery: false, loaded: false, nodes: [], edges: [], cards: {}, epochs: {}, editing: null, editingEdge: null,
+  boards: [], board: null, gallery: false, loaded: false, nodes: [], edges: [], cards: {}, epochs: {}, editing: null, editingLabel: null,
   panelCardId: null, library: [], query: '', shown: PAGE, saveState: 'saved', toast: null, past: [], future: [], focusCardId: null,
 }));
 const get = useStore.getState;
@@ -145,7 +146,7 @@ function travel(from: 'past' | 'future', to: 'past' | 'future') {
   const target = s[from].at(-1);
   if (!target) return;
   set({
-    [from]: s[from].slice(0, -1), [to]: [...s[to], snapshot()], editing: null, editingEdge: null, toast: currentToast(s),
+    [from]: s[from].slice(0, -1), [to]: [...s[to], snapshot()], editing: null, editingLabel: null, toast: currentToast(s),
     ...fromLayout(target, s.nodes),
   } as Partial<State>);
   saveLayout();
@@ -263,7 +264,7 @@ async function loadBoard(boardId: string) {
     return { cards, epochs };
   });
   set((s) => ({
-    board: contents.board, past: [], future: [], editingEdge: null,
+    board: contents.board, past: [], future: [], editingLabel: null,
     editing: s.editing?.place === 'panel' ? s.editing : null,
     ...fromLayout(contents, s.board?.id === boardId ? s.nodes : []),
   }));
@@ -290,7 +291,7 @@ function showBoard(boardId: string, focusCardId: string | null) {
 export function openGallery() {
   if (get().gallery) return;
   stopEditing();
-  set({ gallery: true, editingEdge: null, panelCardId: null });
+  set({ gallery: true, editingLabel: null, panelCardId: null });
   history.replaceState(null, '', GALLERY_HASH);
   refreshLibrary(0);
 }
@@ -403,7 +404,7 @@ export function edit(cardId: string, place: 'board' | 'panel', fresh = false) {
   const { editing } = get();
   if (editing?.cardId === cardId && editing.place === place) return;
   if (editing?.cardId !== cardId) stopEditing();
-  set((s) => ({ editing: { cardId, place, fresh: fresh || (s.editing?.cardId === cardId && s.editing.fresh) }, editingEdge: null }));
+  set((s) => ({ editing: { cardId, place, fresh: fresh || (s.editing?.cardId === cardId && s.editing.fresh) }, editingLabel: null }));
 }
 
 /** A new card left empty was probably a stray double-click, so it disappears again. */
@@ -575,7 +576,7 @@ export function connect(source: string, target: string, sourceSide: Side, target
 
 export function setLabel(edgeId: string, label: string) {
   const edge = get().edges.find((e) => e.id === edgeId);
-  set({ editingEdge: null });
+  set({ editingLabel: null });
   if (!edge || (edge.data?.label ?? '') === label) return;
   record();
   set((s) => ({ edges: s.edges.map((e) => (e.id === edgeId ? { ...e, data: { label } } : e)) }));
@@ -600,6 +601,7 @@ export function createSection(nodeIds: string[], fallback?: XYPosition) {
 
 export function setSectionTitle(nodeId: string, title: string) {
   const node = get().nodes.find((n) => n.id === nodeId);
+  set({ editingLabel: null });
   if (node?.type !== 'section' || node.data.title === title) return;
   record();
   set((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId && n.type === 'section' ? { ...n, data: { ...n.data, title } } : n)) }));

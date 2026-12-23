@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
 import type { DocNode } from '../shared/types.ts';
-import { typing } from './Board.tsx';
+import { isNewCardKey, typing } from './Board.tsx';
 import { dragCard } from './drag.ts';
 import { CardText } from './editor.tsx';
 import { Icon } from './icons.tsx';
@@ -14,7 +14,7 @@ export function Gallery() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (!isNewCardKey(e) || e.isComposing) return;
       if (typing(e.target) || useStore.getState().editing || document.querySelector('dialog[open]')) return;
       e.preventDefault();
       createLooseCard();
@@ -29,7 +29,7 @@ export function Gallery() {
         <h1>All cards</h1>
         <span className="count" role="status">{query ? `${library.length} found` : library.length}</span>
         <SearchBox />
-        <button type="button" className="button primary" onClick={createLooseCard} title="New card (N)"><Icon name="plus" /> New card</button>
+        <button type="button" className="button primary" onClick={createLooseCard} title="New card (C)"><Icon name="plus" /> New card</button>
       </header>
       <div className="gallery-scroll">
         <ul className="tiles">

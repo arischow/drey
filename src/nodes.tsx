@@ -2,7 +2,7 @@ import {
   BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, NodeResizeControl, NodeResizer, NodeToolbar, Position,
   ResizeControlVariant, type EdgeProps, type NodeProps,
 } from '@xyflow/react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import type { Color } from '../shared/types.ts';
 import { CardEditor, CardText } from './editor.tsx';
 import { IconButton } from './icons.tsx';
@@ -67,22 +67,13 @@ export const CardOnBoard = memo(function CardOnBoard({ id, data, selected }: Nod
 
 export const Section = memo(function Section({ id, data, selected }: NodeProps<SectionNode>) {
   const single = useSingleSelection();
-  const [title, setTitle] = useState(data.title);
-  useEffect(() => setTitle(data.title), [data.title]);
-  const [naming, setNaming] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (naming) input.current?.select(); }, [naming]);
-  const finish = () => { setNaming(false); setSectionTitle(id, title.trim()); };
+  const naming = useStore((s) => s.editingLabel === id);
+  const rename = () => useStore.setState({ editingLabel: id });
   return (
     <div className="section" data-color={data.color}>
-      <div className="section-label" onDoubleClick={(e) => { e.stopPropagation(); setNaming(true); }} title="Drag to move, double-click to rename">
+      <div className="section-label" onDoubleClick={(e) => { e.stopPropagation(); rename(); }} title="Drag to move, double-click to rename">
         {naming
-          ? <input ref={input} className="nodrag" value={title} aria-label="Group name" autoFocus onChange={(e) => setTitle(e.target.value)} onBlur={finish}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) finish();
-                if (e.key === 'Escape') { setTitle(data.title); setNaming(false); }
-              }} />
+          ? <LabelInput name="Group name" initial={data.title} onDone={(title) => setSectionTitle(id, title)} />
           : data.title || 'Untitled group'}
       </div>
       <Dots />
@@ -91,7 +82,7 @@ export const Section = memo(function Section({ id, data, selected }: NodeProps<S
         <div className="node-bar">
           <Colors value={data.color} onPick={(c) => setColor([id], c)} />
           <span className="divider" />
-          <IconButton icon="pencil" label="Rename" onClick={() => setNaming(true)} />
+          <IconButton icon="pencil" label="Rename (Enter)" onClick={rename} />
           <IconButton icon="close" label="Remove group, keep its cards (Delete)" onClick={() => removeFromBoard([id])} />
         </div>
       </NodeToolbar>
@@ -102,7 +93,7 @@ export const Section = memo(function Section({ id, data, selected }: NodeProps<S
 export const Link = memo(function Link(props: EdgeProps<LinkEdge>) {
   const { id, data, selected, markerEnd } = props;
   const [path, x, y] = getBezierPath(props);
-  const editing = useStore((s) => s.editingEdge === id);
+  const editing = useStore((s) => s.editingLabel === id);
   const label = data?.label ?? '';
   return (
     <>
@@ -112,10 +103,10 @@ export const Link = memo(function Link(props: EdgeProps<LinkEdge>) {
           <div className="link-label nodrag nopan" data-selected={selected || undefined} data-empty={!label || undefined}
             style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
             {editing
-              ? <LabelInput initial={label} onDone={(value) => setLabel(id, value)} />
+              ? <LabelInput name="Connection label" initial={label} onDone={(value) => setLabel(id, value)} />
               : (
-                <button type="button" onClick={() => (selected || !label) && useStore.setState({ editingEdge: id })}
-                  onDoubleClick={() => useStore.setState({ editingEdge: id })}>
+                <button type="button" onClick={() => (selected || !label) && useStore.setState({ editingLabel: id })}
+                  onDoubleClick={() => useStore.setState({ editingLabel: id })}>
                   {label || 'Add label'}
                 </button>
               )}
@@ -126,7 +117,7 @@ export const Link = memo(function Link(props: EdgeProps<LinkEdge>) {
   );
 });
 
-function LabelInput({ initial, onDone }: { initial: string; onDone: (value: string) => void }) {
+function LabelInput({ name, initial, onDone }: { name: string; initial: string; onDone: (value: string) => void }) {
   const [value, setValue] = useState(initial);
   const done = useRef(false);
   const finish = (v: string) => {
@@ -135,7 +126,7 @@ function LabelInput({ initial, onDone }: { initial: string; onDone: (value: stri
     onDone(v.trim());
   };
   return (
-    <input value={value} autoFocus maxLength={200} aria-label="Connection label" size={Math.max(8, value.length + 1)}
+    <input className="nodrag" value={value} autoFocus maxLength={200} aria-label={name} size={Math.max(8, value.length + 1)}
       onFocus={(e) => e.target.select()} onChange={(e) => setValue(e.target.value)} onBlur={() => finish(value)}
       onKeyDown={(e) => {
         e.stopPropagation();
