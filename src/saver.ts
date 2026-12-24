@@ -34,6 +34,10 @@ export class Saver {
     return this.jobs.has(key);
   }
 
+  isRunning(key: string) {
+    return !!this.jobs.get(key)?.running;
+  }
+
   get busy() {
     return this.jobs.size > 0;
   }

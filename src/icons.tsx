@@ -2,6 +2,7 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  filter: 'M4 5h16l-6 7.500V19l-4-2v-4.500z',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   pencil: 'M4 20l1-4L16 5l3 3L8 19l-4 1z',
   trash: 'M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12',

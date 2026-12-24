@@ -23,7 +23,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
-  /** The first `text` results come with their full text. */
+  /** The first `text` results come with their full text, and so do the first `text` without a board. */
   cards: (q: string, text = 0) => call<CardSummary[]>('GET', `cards?q=${encodeURIComponent(q)}&text=${text}`),
   card: (id: string) => call<Card>('GET', `cards/${id}`),
   boardsWith: (cardId: string) => call<Board[]>('GET', `cards/${cardId}/boards`),
@@ -33,6 +33,8 @@ export const api = {
   createCard: (card: { id: string; doc: DocNode }) => call<Card>('POST', 'cards', card),
   updateCard: (id: string, change: { rev: number; doc: DocNode }) => call<Card>('PATCH', `cards/${id}`, change),
   deleteCard: (id: string) => call('DELETE', `cards/${id}`),
+  /** Only deletes those that aren't on a board, and answers with their ids. */
+  deleteEmptyCards: () => call<string[]>('DELETE', 'empty-cards'),
   boards: () => call<Board[]>('GET', 'boards'),
   board: (id: string) => call<BoardContents>('GET', `boards/${id}`),
   createBoard: (board: { id: string; name: string }) => call<Board>('POST', 'boards', board),

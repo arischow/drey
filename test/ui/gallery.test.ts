@@ -37,6 +37,32 @@ test('a tile can be dropped on a board in the sidebar', async ({ drey, page }) =
   await expect.poll(async () => (await drey.api('boards/sample-board')).placements.length).toBe(6);
 });
 
+test('All cards can show only the ones that still need a board', async ({ drey, page }) => {
+  await drey.make('loose', doc([text('Loose card')]));
+  await drey.open();
+  await drey.openGallery();
+  await expectOneLine(page.locator('.gallery > header > *'));
+  await drey.button('Not on a board 1').click();
+  await expect(page.locator('.count')).toHaveText('1 of 6');
+  await drey.tile('Loose card').click();
+  await drey.window.getByLabel('Add to a board').selectOption('How learning sticks');
+  await drey.button('Close', drey.window).click();
+  await expect(page.locator('.empty')).toHaveText('Every card is on a board.');
+});
+
+test('empty cards can be deleted, one by one or all at once', async ({ drey, page }) => {
+  for (const id of ['empty', 'also-empty']) await drey.make(id, doc([]));
+  await drey.open();
+  await drey.openGallery();
+  await drey.button('New card').click();
+  await expect(drey.editor).toBeFocused();
+  await drey.button('Move card to the trash').click();
+  await expect(drey.window).toHaveCount(0);
+  await drey.button('Delete them').click();
+  await expect(drey.toast).toContainText('Deleted 2 empty cards.');
+  await expect(page.locator('.tile')).toHaveCount(5);
+});
+
 test('linking and following links in the window of a card', async ({ drey, page }) => {
   await drey.open();
   await drey.openGallery();

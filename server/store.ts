@@ -259,7 +259,22 @@ export class Store {
     });
   }
 
-  /** Finds cards, newest first when there is nothing to search for. The first `withText` results include their full text. */
+  /** Deletes the empty cards that aren't on a board. Nothing is in them, so they don't go to the trash. Returns which ones they were. */
+  deleteEmptyCards(): string[] {
+    return this.write(() => {
+      const ids = this.searchCards('').filter((c) => c.empty && c.loose).map((c) => c.id);
+      for (const cardId of ids) {
+        this.run('DELETE FROM cards WHERE id = ?', cardId);
+        this.run('DELETE FROM cards_fts WHERE card_id = ?', cardId);
+      }
+      return ids;
+    });
+  }
+
+  /**
+   * Finds cards, newest first when there is nothing to search for. The first `withText` results include their full text,
+   * and so do the first `withText` of those without a board, because the gallery can show only them.
+   */
   searchCards(query: string, withText = 0): CardSummary[] {
     const terms = query.trim().split(/\s+/).filter(Boolean).slice(0, 12);
     let rows: Row[];
@@ -281,10 +296,15 @@ export class Store {
         ...like.flatMap((l) => [l, l]), like[0],
       );
     }
-    return rows.map((r, i) => ({
+    const onBoards = new Set(this.all(
+      'SELECT DISTINCT p.card_id FROM placements p JOIN boards b ON b.id = p.board_id WHERE b.deleted_at IS NULL',
+    ).map((r) => r.card_id));
+    const withDoc = new Set([...rows.slice(0, withText), ...rows.filter((r) => !onBoards.has(r.id)).slice(0, withText)]);
+    return rows.map((r) => ({
       id: r.id as string, title: r.title as string, rev: r.rev as number, updatedAt: r.updated_at as number,
       snippet: snippet(r.body as string, terms),
-      ...(i < withText ? { doc: JSON.parse(r.doc as string) } : {}),
+      loose: !onBoards.has(r.id), empty: !r.title && !r.body && isBlank(JSON.parse(r.doc as string)),
+      ...(withDoc.has(r) ? { doc: JSON.parse(r.doc as string) } : {}),
     }));
   }
 
