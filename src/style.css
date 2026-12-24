@@ -39,6 +39,7 @@ main { position: relative; flex: 1; min-width: 0; }
 /* Controls */
 .button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--edge); border-radius: 7px; background: var(--surface); white-space: nowrap; }
 .button:hover { background: var(--hover); }
+.button[aria-pressed='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 .button.quiet { border-color: transparent; background: none; }
 .button.quiet:hover { background: var(--hover); }
 .button.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 550; }
@@ -87,12 +88,22 @@ main { position: relative; flex: 1; min-width: 0; }
 .drag-chip { position: fixed; top: -100px; left: 0; max-width: 260px; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* All cards */
-.gallery { display: flex; flex-direction: column; height: 100%; }
+.gallery { display: flex; flex-direction: column; height: 100%; container-type: inline-size; }
 .gallery > header { display: flex; align-items: center; gap: 10px; padding: 16px 24px 12px; }
 .gallery > header h1 { margin: 0; font-size: 19px; font-weight: 650; white-space: nowrap; }
 .gallery .count { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
 .gallery .search { flex: 0 1 260px; }
+.waiting { min-width: 20px; padding: 0 6px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 20%, transparent); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+/* In a narrow window, the filter and the search get a line of their own. */
+@container (max-width: 600px) {
+  .gallery > header { flex-wrap: wrap; }
+  .gallery .count { flex-basis: 40%; }
+  .gallery :is(.only-loose, .search) { order: 1; }
+  .gallery .search { flex: 1 1 150px; min-width: 0; margin: 0; }
+}
 .gallery-scroll { flex: 1; overflow-y: auto; padding: 4px 24px 90px; }
+.clean-up { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--muted); }
+.clean-up .button { color: var(--ink); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-rows: 200px; gap: 14px; padding: 0; list-style: none; }
 .tile { height: 100%; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
 .tile:hover { border-color: var(--line); }

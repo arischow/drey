@@ -5,13 +5,19 @@ import { dragCard } from './drag.ts';
 import { CardText } from './editor.tsx';
 import { Icon } from './icons.tsx';
 import { composing } from './keys.ts';
-import { createLooseCard, openPanel, search, showMore, useStore } from './store.ts';
+import { createLooseCard, deleteEmptyCards, openPanel, search, showMore, showOnlyLoose, useStore } from './store.ts';
 
 /** Every card, on its own terms: no board, no position and no colour. */
 export function Gallery() {
   const library = useStore((s) => s.library);
   const query = useStore((s) => s.query);
+  const onlyLoose = useStore((s) => s.onlyLoose);
   const shown = useStore((s) => s.shown);
+  const loose = library.filter((c) => c.loose);
+  const cards = onlyLoose ? loose : library;
+  // A card that is open may only be empty because it's new.
+  const openCardId = useStore((s) => s.panelCardId);
+  const empty = loose.filter((c) => c.empty && c.id !== openCardId).length;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -28,21 +34,37 @@ export function Gallery() {
     <div className="gallery">
       <header>
         <h1>All cards</h1>
-        <span className="count" role="status">{query ? `${library.length} found` : library.length}</span>
+        <span className="count" role="status">{query ? `${cards.length} found` : onlyLoose ? `${cards.length} of ${library.length}` : cards.length}</span>
+        <button type="button" className="button only-loose" aria-pressed={onlyLoose} onClick={() => showOnlyLoose(!onlyLoose)}
+          title={onlyLoose ? 'Show all cards' : 'Show only cards that still need a board'}>
+          <Icon name="filter" /> Not on a board {loose.length > 0 && <span className="waiting">{loose.length}</span>}
+        </button>
         <SearchBox />
         <button type="button" className="button primary" onClick={createLooseCard} title="New card (N)"><Icon name="plus" /> New card</button>
       </header>
       <div className="gallery-scroll">
+        {empty > 0 && (
+          <p className="clean-up">
+            {empty === 1 ? '1 empty card isn’t on a board.' : `${empty} empty cards aren’t on a board.`}
+            <button type="button" className="button" onClick={() => void deleteEmptyCards()}><Icon name="trash" /> {empty === 1 ? 'Delete it' : 'Delete them'}</button>
+          </p>
+        )}
         <ul className="tiles">
-          {library.slice(0, shown).map((c) => (
+          {cards.slice(0, shown).map((c) => (
             <li key={c.id}><Tile id={c.id} title={c.title} snippet={c.snippet} doc={query ? undefined : c.doc} /></li>
           ))}
         </ul>
-        {library.length > shown && <button type="button" className="button more" onClick={showMore}>Show more</button>}
-        {!library.length && <p className="empty">{query ? `No cards mention “${query}”.` : 'Cards you write show up here. They don’t need a board.'}</p>}
+        {cards.length > shown && <button type="button" className="button more" onClick={showMore}>Show more</button>}
+        {!cards.length && <p className="empty">{nothing(query, library.length > 0)}</p>}
       </div>
     </div>
   );
+}
+
+/** Why there are no cards to show. `onBoards` is whether there would be some without the filter. */
+function nothing(query: string, onBoards: boolean) {
+  if (onBoards) return query ? `Every card that mentions “${query}” is on a board.` : 'Every card is on a board.';
+  return query ? `No cards mention “${query}”.` : 'Cards you write show up here. They don’t need a board.';
 }
 
 function SearchBox() {

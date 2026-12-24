@@ -28,6 +28,10 @@ export interface CardSummary {
   /** The full text, only sent to the gallery. */
   doc?: DocNode;
   updatedAt: number;
+  /** Isn't on any board, or only on ones in the trash. */
+  loose: boolean;
+  /** Has no title and no text. */
+  empty: boolean;
 }
 
 /** A card that some other card links to. */

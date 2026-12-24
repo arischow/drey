@@ -48,6 +48,8 @@ interface State {
   /** Every card that matches `query`. */
   library: CardSummary[];
   query: string;
+  /** Whether the gallery only shows cards that aren't on any board. */
+  onlyLoose: boolean;
   /** How many cards the gallery shows. */
   shown: number;
   saveState: SaveState;
@@ -61,7 +63,7 @@ interface State {
 const PAGE = 300;
 export const useStore = create<State>(() => ({
   boards: [], board: null, page: 'board', trash: [], loaded: false, nodes: [], edges: [], cards: {}, linked: {}, linking: null, epochs: {}, editing: null, editingEdge: null,
-  panelCardId: null, library: [], query: '', shown: PAGE, saveState: 'saved', toast: null, past: [], future: [], focusCardId: null,
+  panelCardId: null, library: [], query: '', onlyLoose: false, shown: PAGE, saveState: 'saved', toast: null, past: [], future: [], focusCardId: null,
 }));
 const get = useStore.getState;
 const set = useStore.setState;
@@ -260,6 +262,7 @@ export function search(query: string) {
   set({ query, shown: PAGE });
   refreshLibrary(80);
 }
+export const showOnlyLoose = (onlyLoose: boolean) => set({ onlyLoose, shown: PAGE });
 export function showMore() {
   set((s) => ({ shown: s.shown + PAGE }));
   refreshLibrary(0);
@@ -459,11 +462,11 @@ function discardIfBlank(cardId: string) {
   set((s) => {
     const { [cardId]: _, ...cards } = s.cards;
     return {
-      cards, nodes: s.nodes.filter((n) => !gone.has(n.id)), edges: s.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
+      cards, library: s.library.filter((c) => c.id !== cardId), nodes: s.nodes.filter((n) => !gone.has(n.id)), edges: s.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
       past: gone.size ? s.past.slice(0, -1) : s.past, panelCardId: s.panelCardId === cardId ? null : s.panelCardId,
     };
   });
-  const wasSaved = !unsaved.delete(cardId) || saver.isDirty(`card:${cardId}`);
+  const wasSaved = !unsaved.delete(cardId) || saver.isRunning(`card:${cardId}`);
   saver.cancel(`card:${cardId}`);
   if (wasSaved) void api.deleteCard(cardId).then(() => refreshLibrary(), () => undefined);
   if (gone.size) saveLayout();
@@ -586,8 +589,11 @@ export function closePanel() {
 
 export async function deleteCard(cardId: string) {
   const card = get().cards[cardId];
-  const title = (card && titleOf(cardId, card.doc, findTitle)) || 'Untitled';
+  if (!card) return;
+  const title = titleOf(cardId, card.doc, findTitle) || 'Untitled';
   stopEditing();
+  // That already threw away a new card with nothing in it.
+  if (!get().cards[cardId]) return;
   await saver.flush();
   if (!(await attempt(() => api.deleteCard(cardId)))) return;
   set((s) => {
@@ -596,7 +602,19 @@ export async function deleteCard(cardId: string) {
   });
   await reloadLists();
   tell({ type: 'lists' });
+  if (isBlank(card.doc)) return toast('Deleted an empty card.');
   toast(`Moved “${title}” to the trash.`, { label: 'Undo', run: () => void restore('card', cardId) });
+}
+
+/** Deletes the cards that have nothing in them and aren't on a board. */
+export async function deleteEmptyCards() {
+  if (!(await saver.flush())) return toast('Your last changes haven’t saved yet. Try again in a moment.');
+  const gone = await attempt(() => api.deleteEmptyCards());
+  if (!gone) return;
+  set((s) => ({ cards: Object.fromEntries(Object.entries(s.cards).filter(([id]) => !gone.includes(id))) }));
+  refreshLibrary(0);
+  tell({ type: 'lists' });
+  toast(gone.length === 1 ? 'Deleted an empty card.' : `Deleted ${gone.length} empty cards.`);
 }
 
 /* ---------- Links between cards ---------- */
