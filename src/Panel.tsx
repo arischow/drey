@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { CardEditor, CardText } from './editor.tsx';
 import { Icon, IconButton } from './icons.tsx';
+import { composing } from './keys.ts';
 import { Messages } from './Messages.tsx';
-import { addToBoard, closePanel, deleteCard, edit, openBoard, placeCard, useStore, view } from './store.ts';
+import { LinkSearch } from './Picker.tsx';
+import { addToBoard, closePanel, deleteCard, edit, goToCard, openBoard, placeCard, useStore, view } from './store.ts';
 
 /** A card open at the side of a board, which stays in use next to it. */
 export function Panel({ cardId }: { cardId: string }) {
@@ -24,16 +26,16 @@ export function CardWindow({ cardId }: { cardId: string }) {
   return (
     <dialog ref={dialog} className="panel panel-window" aria-label="Card" onClose={closePanel}
       // Escape can also mean cancelling what an input method is composing.
-      onKeyDown={(e) => { if (e.key === 'Escape' && e.nativeEvent.isComposing) e.preventDefault(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape' && composing(e.nativeEvent)) e.preventDefault(); }}
       onMouseDown={(e) => {
         pressedOutside.current = e.target === dialog.current;
         // Pressing an empty part of the window leaves the cursor in the text.
-        if (!(e.target as HTMLElement).closest('.panel-body, button, select')) e.preventDefault();
+        if (!(e.target as HTMLElement).closest('.panel-body, .picker, button, select')) e.preventDefault();
       }}
       // Selecting text and letting go outside the window is also a click out there, but shouldn't close it.
       onClick={(e) => { if (pressedOutside.current && e.target === dialog.current) close(); }}>
       {/* Nothing can take the focus until the dialog is open, so the editor waits for that. */}
-      {open && <><OpenCard cardId={cardId} onClose={close} /><Messages /></>}
+      {open && <><OpenCard cardId={cardId} key={cardId} onClose={close} /><Messages /><LinkSearch /></>}
     </dialog>
   );
 }
@@ -46,11 +48,13 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
   const gallery = useStore((s) => s.gallery);
   const boards = useStore((s) => s.boards);
   const [saved, setSaved] = useState<string[]>();
-  // The list of cards is fetched again after every save, which is also when this answer can change.
+  const [linking, setLinking] = useState<{ id: string; title: string }[]>([]);
+  // The list of cards is fetched again after every save, which is also when these answers can change.
   const library = useStore((s) => s.library);
   useEffect(() => {
     let old = false;
     api.boardsWith(cardId).then((found) => { if (!old) setSaved(found.map((b) => b.id)); }, () => undefined);
+    api.linksTo(cardId).then((found) => { if (!old) setLinking(found); }, () => undefined);
     return () => { old = true; };
   }, [cardId, library]);
   if (!card) return null;
@@ -87,6 +91,14 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
             </select>
           )}
         </div>
+        {linking.length > 0 && (
+          <div className="linked-from">
+            <h3>Linked from</h3>
+            <ul>{linking.map((c) => (
+              <li key={c.id}><button type="button" className="button quiet" onClick={() => goToCard(c.id)}><Icon name="card" /> <span>{c.title || 'Untitled'}</span></button></li>
+            ))}</ul>
+          </div>
+        )}
       </footer>
     </>
   );

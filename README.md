@@ -19,6 +19,7 @@ Then open <http://localhost:4417>. Stop it with Ctrl+C.
 
 - **A card is a piece of writing.** It doesn't belong to a board. *All cards* lists every card, including ones that aren't on any board.
 - **A board is an arrangement of cards.** The same card can be on many boards, and editing it changes it everywhere. Its place, size and colour belong to the board, so it can look different on each one.
+- **A card can link to other cards**, in its text and in its title. A link shows the title of the other card and follows it when that changes, unless you give the link a name of its own. An open card also lists the cards that link to it.
 - Removing a card from a board, or deleting the board, keeps the card. Deleting a card moves it to the trash in Settings.
 
 ## Shortcuts
@@ -32,6 +33,8 @@ Then open <http://localhost:4417>. Stop it with Ctrl+C.
 | Delete | Remove from the board |
 | ⌘Z, ⇧⌘Z | Undo and redo on the board |
 | ⌘K | Add a card you already have, or find one on the board. Searches in *All cards* |
+| ⌘K or `[[` while writing | Link to a card. Select words first to use them as the link's name |
+| ⌘K on a link | Change its name. Move onto the link with the arrow keys, or hold ⌘ and click it |
 | ⌘A, ⌘G | Select everything, group the selection |
 | ⇧1 | Show the whole board |
 

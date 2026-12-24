@@ -1,18 +1,22 @@
 import { generateHTML, Node as TiptapNode, type Editor } from '@tiptap/core';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extensions';
+import { NodeSelection, Selection } from '@tiptap/pm/state';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { memo, useLayoutEffect, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { linkedIds, mapLinks } from '../shared/doc.ts';
 import type { DocNode } from '../shared/types.ts';
+import { CardLink, cursorAfter, nameLink, searchForLink, selectedLink, typeBracket } from './cardLink.ts';
 import { Icon, IconButton, type IconName } from './icons.tsx';
-import { stopEditing, toggleTask, updateDoc, useStore } from './store.ts';
+import { composing } from './keys.ts';
+import { findTitle, followLink, isGone, linkLabel, stopEditing, toggleTask, updateDoc, useStore } from './store.ts';
 
 /** Every card is a title followed by any blocks, so the first line is always its name. */
 const CardDocument = TiptapNode.create({ name: 'doc', topNode: true, content: 'title block*' });
 const Title = TiptapNode.create({
   name: 'title',
-  content: 'text*',
+  content: '(text | cardLink)*',
   marks: '',
   defining: true,
   parseHTML: () => [{ tag: 'h1[data-title]' }],
@@ -37,18 +41,41 @@ const extensions = [
   }),
 ];
 
-const htmlCache = new WeakMap<DocNode, string>();
-function toHtml(doc: DocNode): string {
-  let html = htmlCache.get(doc);
-  if (html === undefined) {
-    html = generateHTML(doc, extensions);
-    htmlCache.set(doc, html);
+const readExtensions = [...extensions, CardLink];
+
+/** What all the links in a card show right now. Most cards have none, which makes this quick. */
+function linksIn(cardId: string, doc: DocNode): string {
+  if (!linkedIds(doc).length) return '';
+  const shown: unknown[] = [];
+  mapLinks(cardId, doc, findTitle, (link, text) => {
+    shown.push(text, isGone(link.attrs!.cardId as string));
+    return link;
+  });
+  return JSON.stringify(shown);
+}
+
+const htmlCache = new WeakMap<DocNode, { links: string; html: string }>();
+function toHtml(cardId: string, doc: DocNode, links: string): string {
+  let cached = htmlCache.get(doc);
+  if (cached?.links !== links) {
+    // Only for showing the card, every link gets the text it shows as its name.
+    const named = links ? mapLinks(cardId, doc, findTitle, (link, text) => ({ ...link, attrs: { ...link.attrs, name: text } })) : doc;
+    cached = { links, html: generateHTML(named, readExtensions) };
+    htmlCache.set(doc, cached);
   }
-  return html;
+  return cached!.html;
+}
+
+const linkAt = (target: EventTarget) => (target as HTMLElement).closest<HTMLElement>('.card-link');
+function follow(link: HTMLElement) {
+  // Otherwise the next Enter would follow the link again instead of acting on the card it led to.
+  link.blur();
+  followLink(link.dataset.card!);
 }
 
 /** A card's text when it isn't being edited. Plain HTML keeps boards with many cards fast. */
 export const CardText = memo(function CardText({ cardId, doc }: { cardId: string; doc: DocNode }) {
+  const links = useStore(() => linksIn(cardId, doc));
   return (
     <div
       className="card-text"
@@ -59,24 +86,58 @@ export const CardText = memo(function CardText({ cardId, doc }: { cardId: string
           e.stopPropagation();
           toggleTask(cardId, [...e.currentTarget.querySelectorAll('input[type=checkbox]')].indexOf(target));
         }
+        const link = linkAt(target);
+        if (!link) return;
+        e.stopPropagation();
+        // A link to a card can sit inside a link to a website.
+        e.preventDefault();
+        follow(link);
+      }}
+      onKeyDown={(e) => {
+        const link = linkAt(e.target);
+        if (!link || e.key !== 'Enter') return;
+        e.stopPropagation();
+        e.preventDefault();
+        follow(link);
       }}
       // Tiptap builds this from its own schema, so only known tags and safe links can appear.
-      dangerouslySetInnerHTML={{ __html: toHtml(doc) }}
+      dangerouslySetInnerHTML={{ __html: toHtml(cardId, doc, links) }}
     />
   );
 });
 
+const held = (e: MouseEvent) => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+
 export function CardEditor({ cardId, toolbar }: { cardId: string; toolbar: (bar: ReactNode) => ReactNode }) {
   const epoch = useStore((s) => s.epochs[cardId] ?? 0);
+  const withLinks = useMemo(() => [...extensions, CardLink.configure({ cardId })], [cardId]);
   const editor = useEditor({
-    extensions,
+    extensions: withLinks,
     content: useStore.getState().cards[cardId]?.doc,
-    autofocus: 'end',
     editorProps: {
       attributes: { class: 'card-text editing', 'aria-label': 'Card text' },
       handleKeyDown: (_view, event) => {
-        if (event.key !== 'Escape' || event.isComposing) return false;
+        if (event.key !== 'Escape' || composing(event)) return false;
         stopEditing();
+        return true;
+      },
+      handleTextInput: (view, from, to, text) => typeBracket(view, cardId, from, to, text),
+      handleDOMEvents: {
+        click: (_view, event) => {
+          const link = event.target instanceof HTMLElement && linkAt(event.target);
+          if (!link || held(event)) return false;
+          // The board would go on to select the card that this link is in.
+          event.stopPropagation();
+          event.preventDefault();
+          followLink(link.dataset.card!);
+          return true;
+        },
+      },
+      // With ⌘ held down, a click only selects the link. Left alone, it would select everything around it.
+      handleClickOn: (view, _pos, node, nodePos, event) => {
+        if (node.type.name !== 'cardLink' || event.button) return false;
+        if (held(event)) view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, nodePos)));
+        else cursorAfter(view, view.state.tr, nodePos);
         return true;
       },
     },
@@ -87,24 +148,33 @@ export function CardEditor({ cardId, toolbar }: { cardId: string; toolbar: (bar:
       if (!editor.isDestroyed && document.hasFocus() && document.activeElement === document.body) stopEditing();
     }),
   }, [cardId, epoch]);
-  // Tiptap's own autofocus comes a moment later, and keys pressed before it would act as shortcuts.
-  useLayoutEffect(() => editor?.view.focus(), [editor]);
+  // Tiptap's own autofocus comes a moment later. Keys pressed before it would act as shortcuts, and it would close a search opened before it.
+  useLayoutEffect(() => {
+    if (!editor) return;
+    const { state, view } = editor;
+    // In this order, because it can only scroll to a cursor that is already there.
+    view.focus();
+    view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)).scrollIntoView());
+  }, [editor]);
+  // The search belongs to this text, so it can't stay open without it.
+  useEffect(() => () => { if (useStore.getState().linking?.cardId === cardId) useStore.setState({ linking: null }); }, [cardId, editor]);
 
   return (
     <>
-      {editor && toolbar(<FormatBar editor={editor} />)}
+      {editor && toolbar(<FormatBar editor={editor} cardId={cardId} />)}
       <EditorContent editor={editor} className="nodrag nopan nokey editor-host" />
     </>
   );
 }
 
-function FormatBar({ editor }: { editor: Editor }) {
-  const [linking, setLinking] = useState(false);
+function FormatBar({ editor, cardId }: { editor: Editor; cardId: string }) {
+  const [form, setForm] = useState<'address' | 'name' | null>(null);
   const active = useEditorState({
     editor,
     selector: ({ editor }) => ({
       inTitle: editor.isActive('title'),
       bold: editor.isActive('bold'), italic: editor.isActive('italic'), code: editor.isActive('code'), link: editor.isActive('link'),
+      cardLink: !!selectedLink(editor.state),
       h1: editor.isActive('heading', { level: 1 }), h2: editor.isActive('heading', { level: 2 }),
       bulletList: editor.isActive('bulletList'), orderedList: editor.isActive('orderedList'), taskList: editor.isActive('taskList'),
       blockquote: editor.isActive('blockquote'), codeBlock: editor.isActive('codeBlock'),
@@ -117,7 +187,54 @@ function FormatBar({ editor }: { editor: Editor }) {
     </IconButton>
   );
 
-  if (linking) {
+  const linkToCard = () => {
+    const { linking } = useStore.getState();
+    if (linking) linking.close(true);
+    else if (selectedLink(editor.state)) setForm('name');
+    else searchForLink(editor.view, cardId);
+  };
+  const latest = useRef(linkToCard);
+  latest.current = linkToCard;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k' || composing(e) || document.querySelector('.settings[open]')) return;
+      // In All cards, this key otherwise goes to the search behind the open card.
+      e.stopPropagation();
+      e.preventDefault();
+      latest.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  const cancelForm = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape' || composing(e.nativeEvent)) return;
+    e.stopPropagation();
+    // Left alone, the browser would also close the window the card is in.
+    e.preventDefault();
+    setForm(null);
+    editor.view.focus();
+  };
+
+  if (form === 'name') {
+    const link = selectedLink(editor.state)?.node.attrs;
+    return (
+      <form
+        className="format-bar nodrag nokey"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setForm(null);
+          nameLink(editor.view, String(new FormData(e.currentTarget).get('name')).trim());
+          editor.view.focus();
+        }}
+        onKeyDown={cancelForm}
+      >
+        <input name="name" autoFocus aria-label="Name of this link" defaultValue={link?.name ?? ''} onFocus={(e) => e.target.select()}
+          placeholder={link && linkLabel({ type: 'cardLink', attrs: { cardId: link.cardId } })} />
+        <button type="submit" className="button">Save name</button>
+      </form>
+    );
+  }
+  if (form === 'address') {
     return (
       <form
         className="format-bar nodrag nokey"
@@ -125,20 +242,13 @@ function FormatBar({ editor }: { editor: Editor }) {
           e.preventDefault();
           const typed = String(new FormData(e.currentTarget).get('url')).trim();
           const url = !typed || /^[a-z][a-z\d+.-]*:/i.test(typed) ? typed : `https://${typed}`;
-          setLinking(false);
+          setForm(null);
           if (!url) chain().extendMarkRange('link').unsetLink().run();
           else if (editor.state.selection.empty && !active.link) {
             chain().insertContent({ type: 'text', text: typed, marks: [{ type: 'link', attrs: { href: url } }] }).run();
           } else chain().extendMarkRange('link').setLink({ href: url }).run();
         }}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return;
-          e.stopPropagation();
-          // Left alone, the browser would also close the window the card is in.
-          e.preventDefault();
-          setLinking(false);
-          editor.commands.focus();
-        }}
+        onKeyDown={cancelForm}
       >
         <input name="url" autoFocus aria-label="Link address" placeholder="example.com" defaultValue={editor.getAttributes('link').href ?? ''} />
         <button type="submit" className="button">Save link</button>
@@ -153,7 +263,9 @@ function FormatBar({ editor }: { editor: Editor }) {
       <span className="divider" />
       {button('Bold', active.bold, () => chain().toggleBold().run(), <b>B</b>)}
       {button('Italic', active.italic, () => chain().toggleItalic().run(), <i>I</i>)}
-      {button('Link', active.link, () => setLinking(true), 'link')}
+      <IconButton icon="cardLink" label={active.cardLink ? 'Change what this link says (⌘K)' : 'Link to a card (⌘K)'} aria-pressed={active.cardLink}
+        disabled={active.codeBlock} onClick={linkToCard} />
+      {button('Link to a website', active.link, () => setForm('address'), 'link')}
       {button('Inline code', active.code, () => chain().toggleCode().run(), 'code')}
       <span className="divider" />
       {button('Bulleted list', active.bulletList, () => chain().toggleBulletList().run(), 'bullets')}

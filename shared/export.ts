@@ -1,5 +1,6 @@
+import { mapLinks, type FindTitle } from './doc.ts';
 import { docToMarkdown } from './markdown.ts';
-import type { Board, Card, Color, Layout } from './types.ts';
+import type { Board, Card, Color, DocNode, Layout } from './types.ts';
 
 export interface ExportData {
   cards: Card[];
@@ -32,13 +33,20 @@ function namer() {
 
 const color = (c: Color) => (c ? { color: String(c) } : {});
 
-/** Returns every exported file as path → text. Boards follow the JSON Canvas 1.0 spec. */
-export function buildExport(data: ExportData): Record<string, string> {
+/** Returns every exported file as path → text. Boards follow the JSON Canvas 1.0 spec. `find` also knows the cards in the trash, which aren't exported. */
+export function buildExport(data: ExportData, find: FindTitle): Record<string, string> {
   const files: Record<string, string> = {};
   const cardName = namer();
   const boardName = namer();
   const cards = new Map(data.cards.map((c) => [c.id, { card: c, path: `Cards/${cardName(c.title)}.md` }]));
-  for (const { card, path } of cards.values()) files[path] = docToMarkdown(card.doc);
+  // All cards are in the same folder, so a link only needs the file's name.
+  const toFile = (link: DocNode, text: string): DocNode => {
+    const path = cards.get(String(link.attrs?.cardId))?.path;
+    const href = path?.slice('Cards/'.length).replace(/[%\s]/g, encodeURIComponent);
+    const marks = (link.marks ?? []).filter((m) => m.type !== 'link');
+    return { type: 'text', text, marks: href ? [...marks, { type: 'link', attrs: { href } }] : marks };
+  };
+  for (const { card, path } of cards.values()) files[path] = docToMarkdown(mapLinks(card.id, card.doc, find, toFile));
 
   for (const { board, placements, groups, connections } of data.boards) {
     const placed = placements.filter((p) => cards.has(p.cardId));

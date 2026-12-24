@@ -6,6 +6,7 @@ import { Board } from './Board.tsx';
 import { Gallery } from './Gallery.tsx';
 import { Messages } from './Messages.tsx';
 import { CardWindow, Panel } from './Panel.tsx';
+import { LinkSearch } from './Picker.tsx';
 import { Settings } from './Settings.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { start, useStore } from './store.ts';
@@ -27,11 +28,11 @@ function App() {
           {gallery && <Gallery />}
           {!gallery && board && <ReactFlowProvider key={board.id}><Board boardId={board.id} /></ReactFlowProvider>}
           {loaded && !gallery && !board && <p className="board-hint">Make a board in the list on the left to get started</p>}
-          {!(gallery && panelCardId) && <Messages />}
+          {!(gallery && panelCardId) && <><Messages /><LinkSearch /></>}
         </main>
         {panelCardId && !gallery && <Panel cardId={panelCardId} key={panelCardId} />}
       </div>
-      {panelCardId && gallery && <CardWindow cardId={panelCardId} key={panelCardId} />}
+      {panelCardId && gallery && <CardWindow cardId={panelCardId} />}
       {settings && <Settings onClose={() => setSettings(false)} />}
     </>
   );

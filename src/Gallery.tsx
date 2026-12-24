@@ -4,6 +4,7 @@ import { typing } from './Board.tsx';
 import { dragCard } from './drag.ts';
 import { CardText } from './editor.tsx';
 import { Icon } from './icons.tsx';
+import { composing } from './keys.ts';
 import { createLooseCard, openPanel, search, showMore, useStore } from './store.ts';
 
 /** Every card, on its own terms: no board, no position and no colour. */
@@ -14,7 +15,7 @@ export function Gallery() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || composing(e)) return;
       if (typing(e.target) || useStore.getState().editing || document.querySelector('dialog[open]')) return;
       e.preventDefault();
       createLooseCard();

@@ -86,7 +86,7 @@ main { position: relative; flex: 1; min-width: 0; }
 /* All cards */
 .gallery { display: flex; flex-direction: column; height: 100%; }
 .gallery > header { display: flex; align-items: center; gap: 10px; padding: 16px 24px 12px; }
-.gallery h1 { margin: 0; font-size: 19px; font-weight: 650; white-space: nowrap; }
+.gallery > header h1 { margin: 0; font-size: 19px; font-weight: 650; white-space: nowrap; }
 .gallery .count { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
 .gallery .search { flex: 0 1 260px; }
 .gallery-scroll { flex: 1; overflow-y: auto; padding: 4px 24px 90px; }
@@ -173,6 +173,10 @@ main { position: relative; flex: 1; min-width: 0; }
 .picker .snippet { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
 .picker .where { font-size: 12px; color: var(--muted); }
 .picker .hint { padding: 10px 15px; }
+.picker li:not([draggable='true']) { cursor: pointer; }
+/* Stays in view below a long list. */
+.picker .create { position: sticky; bottom: -5px; margin-bottom: -5px; padding-bottom: 11px; border-radius: 0; background: var(--surface); }
+.picker .create span { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--accent); }
 
 /* Card text, the same whether reading or editing */
 .card-text { overflow-wrap: anywhere; outline: 0; }
@@ -199,6 +203,11 @@ main { position: relative; flex: 1; min-width: 0; }
 .card-text pre { padding: 9px 11px; border-radius: 7px; background: color-mix(in srgb, var(--ink) 7%, transparent); white-space: pre-wrap; }
 .card-text pre code { padding: 0; background: none; }
 .card-text a { color: var(--accent); -webkit-user-drag: none; }
+.card-text .card-link { padding: 0 .22em; border-radius: 4px; background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.card-text .card-link:empty { display: none; }
+.card-text .card-link:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.card-text .card-link[data-gone] { background: color-mix(in srgb, var(--muted) 16%, transparent); color: var(--muted); }
+.card-text .card-link.ProseMirror-selectednode { outline: 2px solid var(--accent); }
 .card-text hr { border: 0; border-top: 1px solid var(--edge); }
 .card-text .is-empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); opacity: .75; pointer-events: none; }
 .card-text.editing { cursor: text; }
@@ -209,6 +218,9 @@ main { position: relative; flex: 1; min-width: 0; }
 .panel > header { display: flex; justify-content: flex-end; align-items: center; gap: 2px; padding: 9px 12px; }
 .panel-tools { position: sticky; top: 0; z-index: 1; padding: 0 0 12px; background: var(--surface); }
 .panel-tools .format-bar { box-shadow: none; flex-wrap: wrap; }
+/* All the buttons fit on one line there, if each is a little narrower. */
+.panel-side .format-bar { flex-wrap: nowrap; }
+.panel-side .format-bar .icon-button { flex: 0 1 28px; min-width: 0; }
 .panel-body { flex: 1; overflow-y: auto; padding: 4px 20px 20px; font-size: 15px; }
 .panel-read { min-height: 100%; cursor: text; }
 .panel > footer { padding: 12px 20px 16px; border-top: 1px solid var(--edge); }
@@ -217,6 +229,10 @@ main { position: relative; flex: 1; min-width: 0; }
 .panel footer .hint { margin: 4px 0 8px; }
 .panel-add { display: flex; flex-wrap: wrap; gap: 8px; }
 .panel-add > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.linked-from { margin-top: 12px; }
+.panel .linked-from ul { max-height: 112px; margin-bottom: 0; overflow-y: auto; }
+.linked-from .button { max-width: 100%; }
+.linked-from .button span { overflow: hidden; text-overflow: ellipsis; }
 .panel-window { width: min(780px, 92vw); height: min(780px, 84dvh); padding: 0; border: 1px solid var(--edge); border-radius: 14px; color: var(--ink); box-shadow: var(--float); overflow: hidden; }
 .panel-window:not([open]) { display: none; }
 .panel-window > header { padding: 11px 14px; }
@@ -230,6 +246,10 @@ main { position: relative; flex: 1; min-width: 0; }
 .panel-window footer ul { display: flex; flex-wrap: wrap; margin: 0; }
 .panel-window footer .hint { margin: 0; }
 .panel-window .panel-add { margin-left: auto; }
+.panel-window .linked-from { display: flex; align-items: center; gap: 4px 10px; width: 100%; margin: 0; }
+.panel-window .linked-from h3 { white-space: nowrap; }
+.panel-window .linked-from ul { max-height: 82px; min-width: 0; }
+.linked-from li { min-width: 0; max-width: 100%; }
 
 /* Messages and settings */
 .toast, .banner { position: absolute; left: 50%; translate: -50%; z-index: 30; max-width: min(520px, 90%); padding: 9px 15px; border-radius: 9px; box-shadow: var(--float); }

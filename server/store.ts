@@ -1,10 +1,10 @@
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { bodyText, isBlank, titleOf } from '../shared/doc.ts';
+import { bodyText, isBlank, linkedIds, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import type { ExportData } from '../shared/export.ts';
 import type {
-  BackupInfo, Board, BoardContents, Card, CardSummary, Color, Connection, DocNode, Group, Layout, Placement, Side, TrashItem,
+  BackupInfo, Board, BoardContents, Card, CardSummary, Color, Connection, DocNode, Group, Layout, LinkedCard, Placement, Side, TrashItem,
 } from '../shared/types.ts';
 
 export class HttpError extends Error {
@@ -169,15 +169,16 @@ export class Store {
   createCard(input: any): Card {
     const cardId = id(input?.id);
     const doc = document(input.doc);
-    const title = titleOf(doc);
-    const body = bodyText(doc);
     return this.write((now) => {
+      const title = titleOf(cardId, doc, this.findTitle);
+      const body = bodyText(doc, this.findTitle);
       if (this.get('SELECT 1 FROM cards WHERE id = ?', cardId)) throw new HttpError(409, 'Card already exists');
       this.run(
         'INSERT INTO cards (id, title, body, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
         cardId, title, body, JSON.stringify(doc), now, now,
       );
       this.index({ id: cardId, title, body });
+      this.renameLinks(cardId);
       return this.card(cardId);
     });
   }
@@ -187,14 +188,59 @@ export class Store {
       const current = this.card(cardId);
       if (input?.rev !== current.rev) throw new HttpError(409, 'Card was changed somewhere else');
       const doc = document(input.doc);
-      const title = titleOf(doc);
-      const body = bodyText(doc);
+      const title = titleOf(cardId, doc, this.findTitle);
+      const body = bodyText(doc, this.findTitle);
       this.run(
         'UPDATE cards SET title = ?, body = ?, doc = ?, rev = rev + 1, updated_at = ? WHERE id = ?',
         title, body, JSON.stringify(doc), now, cardId,
       );
       this.index({ id: cardId, title, body });
+      if (title !== current.title) this.renameLinks(cardId);
       return this.card(cardId);
+    });
+  }
+
+  /* ---------- Links between cards ---------- */
+
+  /** Also finds cards in the trash, so a link to one keeps its title. */
+  readonly findTitle: FindTitle = (cardId) => {
+    const row = this.get('SELECT doc FROM cards WHERE id = ?', cardId);
+    return row && titleLine(JSON.parse(row.doc as string));
+  };
+
+  private linkingTo(cardId: string): Row[] {
+    return this.all('SELECT * FROM cards WHERE instr(doc, ?) > 0 ORDER BY updated_at DESC', `"cardId":"${cardId}"`)
+      // The search above is only a quick first pass over the saved text.
+      .filter((r) => linkedIds(JSON.parse(r.doc as string)).includes(cardId));
+  }
+
+  /** The title and searchable text of a card include the titles it links to, so they follow when one of those changes. */
+  private renameLinks(cardId: string) {
+    for (const row of this.linkingTo(cardId)) {
+      const linking = row.id as string;
+      const doc = JSON.parse(row.doc as string);
+      const title = titleOf(linking, doc, this.findTitle);
+      const body = bodyText(doc, this.findTitle);
+      if (title === row.title && body === row.body) continue;
+      this.run('UPDATE cards SET title = ?, body = ? WHERE id = ?', title, body, linking);
+      if (row.deleted_at === null) this.index({ id: linking, title, body });
+      // Ends even when titles link in a circle, because the second time around nothing changes.
+      if (title !== row.title) this.renameLinks(linking);
+    }
+  }
+
+  linksTo(cardId: string): Pick<Card, 'id' | 'title'>[] {
+    return this.linkingTo(cardId).filter((r) => r.deleted_at === null && r.id !== cardId)
+      .map((r) => ({ id: r.id as string, title: r.title as string }));
+  }
+
+  /** Every card that some card links to, so that any link can show its title. */
+  linkedCards(): LinkedCard[] {
+    const ids = new Set(this.all(`SELECT doc FROM cards WHERE instr(doc, '"cardLink"') > 0`).flatMap((r) => linkedIds(JSON.parse(r.doc as string))));
+    return [...ids].flatMap((cardId) => {
+      const row = this.get('SELECT doc, deleted_at FROM cards WHERE id = ?', cardId);
+      const title = row && titleLine(JSON.parse(row.doc as string));
+      return title ? [{ id: cardId, title, inTrash: row.deleted_at !== null }] : [];
     });
   }
 

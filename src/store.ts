@@ -1,8 +1,8 @@
 import type { Edge, Node, NodeChangeset, EdgeChangeset, XYPosition } from '@xyflow/react';
 import { create } from 'zustand';
-import { emptyDoc, isBlank, titleOf } from '../shared/doc.ts';
+import { emptyDoc, isBlank, linkText, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import { CARD_WIDTH, freeSpot } from '../shared/layout.ts';
-import type { Board, Card, CardSummary, Color, DocNode, Layout, Side } from '../shared/types.ts';
+import type { Board, Card, CardSummary, Color, DocNode, Layout, LinkedCard, Side } from '../shared/types.ts';
 import { api, ApiError } from './api.ts';
 import { Saver, type SaveState } from './saver.ts';
 
@@ -12,6 +12,17 @@ export type BoardNode = CardNode | SectionNode;
 export type LinkEdge = Edge<{ label: string }, 'link'>;
 
 type Editing = { cardId: string; place: 'board' | 'panel'; fresh?: boolean } | null;
+/** An open search for a card to link to. */
+export interface Linking {
+  /** The card being written in. */
+  cardId: string;
+  words: string;
+  /** Where the link will go, on the screen. */
+  at: { left: number; top: number; bottom: number };
+  pick: (cardId: string) => void;
+  /** `goBack` returns to the text. Without it, the user already went somewhere else. */
+  close: (goBack: boolean) => void;
+}
 interface Toast { id: number; text: string; action?: { label: string; run: () => void } }
 
 interface State {
@@ -23,6 +34,9 @@ interface State {
   nodes: BoardNode[];
   edges: LinkEdge[];
   cards: Record<string, Card>;
+  /** The cards that links lead to. Most of them aren't in `cards`, and some are in the trash. */
+  linked: Record<string, Pick<LinkedCard, 'title' | 'inTrash'>>;
+  linking: Linking | null;
   /** Bumped when a card's text was replaced from outside, so open editors reload it. */
   epochs: Record<string, number>;
   editing: Editing;
@@ -44,7 +58,7 @@ interface State {
 
 const PAGE = 300;
 export const useStore = create<State>(() => ({
-  boards: [], board: null, gallery: false, loaded: false, nodes: [], edges: [], cards: {}, epochs: {}, editing: null, editingEdge: null,
+  boards: [], board: null, gallery: false, loaded: false, nodes: [], edges: [], cards: {}, linked: {}, linking: null, epochs: {}, editing: null, editingEdge: null,
   panelCardId: null, library: [], query: '', shown: PAGE, saveState: 'saved', toast: null, past: [], future: [], focusCardId: null,
 }));
 const get = useStore.getState;
@@ -206,7 +220,7 @@ async function resolveConflict(cardId: string) {
   unsaved.delete(cardId);
   if (JSON.stringify(latest.doc) !== JSON.stringify(mine.doc)) {
     const [, ...body] = mine.doc.content ?? [];
-    const doc = { ...emptyDoc(`${titleOf(mine.doc) || 'Untitled'} (your copy)`) };
+    const doc = { ...emptyDoc(`${titleOf(cardId, mine.doc, findTitle) || 'Untitled'} (your copy)`) };
     await api.createCard({ id: newId(), doc: { ...doc, content: [...doc.content!, ...body] } });
     toast('This card was also edited in another window. Your version is saved as a separate card.');
   }
@@ -225,16 +239,19 @@ export function refreshLibrary(delay = 250) {
   libraryTimer = setTimeout(async () => {
     const request = ++libraryRequest;
     const { query, gallery, shown } = get();
-    const found = await api.cards(query, gallery && !query ? shown : 0).catch(() => undefined);
-    if (!found || request !== libraryRequest) return;
+    // The database doesn't know about links that haven't been saved yet.
+    const unsavedLinks = saver.busy;
+    const [found, linked] = await Promise.all([api.cards(query, gallery && !query ? shown : 0), api.linkedCards()]).catch(() => []);
+    if (!found || !linked || request !== libraryRequest) return;
     // Keeping the same text object for an unchanged card saves the gallery from drawing it again.
     const before = new Map(get().library.map((c) => [c.id, c]));
-    set({
+    set((s) => ({
       library: found.map((c) => {
         const old = before.get(c.id);
         return old?.doc && old.updatedAt === c.updatedAt ? { ...c, doc: old.doc } : c;
       }),
-    });
+      linked: { ...(unsavedLinks ? s.linked : {}), ...byId(linked) },
+    }));
   }, delay);
 }
 export function search(query: string) {
@@ -296,9 +313,10 @@ export function openGallery() {
 }
 
 export async function start() {
-  const boards = await attempt(() => api.boards());
-  if (!boards) return;
-  set({ boards });
+  const lists = await attempt(() => Promise.all([api.boards(), api.linkedCards()]));
+  if (!lists) return;
+  const [boards, linked] = lists;
+  set({ boards, linked: byId(linked) });
   if (location.hash === GALLERY_HASH) {
     openGallery();
     return set({ loaded: true });
@@ -426,7 +444,7 @@ function discardIfBlank(cardId: string) {
 
 export function updateDoc(cardId: string, doc: DocNode) {
   if (!get().cards[cardId]) return;
-  set((s) => ({ cards: { ...s.cards, [cardId]: { ...s.cards[cardId], doc, title: titleOf(doc) } } }));
+  set((s) => ({ cards: { ...s.cards, [cardId]: { ...s.cards[cardId], doc, title: titleOf(cardId, doc, findTitle) } } }));
   saveCard(cardId);
 }
 
@@ -537,7 +555,8 @@ export function closePanel() {
 }
 
 export async function deleteCard(cardId: string) {
-  const title = get().cards[cardId]?.title || 'Untitled';
+  const card = get().cards[cardId];
+  const title = (card && titleOf(cardId, card.doc, findTitle)) || 'Untitled';
   stopEditing();
   await saver.flush();
   if (!(await attempt(() => api.deleteCard(cardId)))) return;
@@ -548,6 +567,53 @@ export async function deleteCard(cardId: string) {
   await reloadLists();
   tell({ type: 'lists' });
   toast(`Moved “${title}” to the trash.`, { label: 'Undo', run: () => void restore('card', cardId) });
+}
+
+/* ---------- Links between cards ---------- */
+
+const byId = (linked: LinkedCard[]) => Object.fromEntries(linked.map(({ id, title, inTrash }) => [id, { title, inTrash }]));
+
+export const findTitle: FindTitle = (cardId) => {
+  const { cards, linked } = get();
+  return cards[cardId] ? titleLine(cards[cardId].doc) : linked[cardId]?.title;
+};
+
+/** What a link says right now. `within` is the card whose title the link is in, if it is in one. */
+export const linkLabel = (link: DocNode, within: string[] = []) => linkText(link, findTitle, within);
+
+/** Whether the card that a link leads to was deleted. */
+export function isGone(cardId: string) {
+  const { cards, linked } = get();
+  return linked[cardId]?.inTrash ?? !cards[cardId];
+}
+
+/** Makes the title of a card known before the first link to it is saved. */
+export function knowTitle(cardId: string, title: string) {
+  set((s) => (s.linked[cardId] ? s : { linked: { ...s.linked, [cardId]: { title: titleLine(emptyDoc(title))!, inTrash: false } } }));
+}
+
+/** Creates a card from the search for a card to link to. It isn't on any board. */
+export async function createTitled(title: string): Promise<string | undefined> {
+  const card = await attempt(() => api.createCard({ id: newId(), doc: emptyDoc(title) }));
+  if (!card) return;
+  tell({ type: 'card', id: card.id });
+  refreshLibrary();
+  return card.id;
+}
+
+/** Shows a card: where it is on the open board, or else on its own. */
+export function goToCard(cardId: string) {
+  const { gallery, nodes, editing } = get();
+  if (gallery || !nodes.some((n) => n.type === 'card' && n.data.cardId === cardId)) return void openPanel(cardId);
+  // A card open at the side stays as it is.
+  if (editing?.place === 'board') stopEditing();
+  set({ focusCardId: cardId });
+}
+
+export function followLink(cardId: string) {
+  if (!isGone(cardId)) return goToCard(cardId);
+  if (!get().linked[cardId]) return toast('That card no longer exists.');
+  toast('That card is in the trash.', { label: 'Restore', run: () => void restore('card', cardId) });
 }
 
 /** Colours cards and groups on this board only. */

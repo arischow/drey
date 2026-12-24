@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { Board } from '../shared/types.ts';
 import { CARD_DRAG } from './drag.ts';
 import { Icon, IconButton } from './icons.tsx';
+import { composing } from './keys.ts';
 import { addToBoard, createBoard, deleteBoard, openBoard, openGallery, renameBoard, useStore } from './store.ts';
 
 export function Sidebar({ onSettings }: { onSettings: () => void }) {
@@ -53,7 +54,7 @@ function BoardRow({ board, renaming, setRenaming }: { board: Board; renaming: bo
             if (!cancelled.current && e.target.value.trim() !== board.name) void renameBoard(board.id, e.target.value);
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (composing(e.nativeEvent)) return;
             if (e.key === 'Escape') cancelled.current = true;
             if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
           }} />

@@ -44,8 +44,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     case 'POST cards': return send(store.createCard(body));
     case 'GET cards/:id': return send(store.card(itemId));
     case 'GET cards/:id/boards': return send(store.boardsWith(itemId));
+    case 'GET cards/:id/links': return send(store.linksTo(itemId));
     case 'PATCH cards/:id': return send(store.updateCard(itemId, body));
     case 'DELETE cards/:id': return send(store.deleteCard(itemId));
+    case 'GET links': return send(store.linkedCards());
     case 'GET boards': return send(store.boards());
     case 'POST boards': return send(store.createBoard(body));
     case 'GET boards/:id': return send(store.boardContents(itemId));
@@ -57,7 +59,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     case 'GET backups': return send(store.backups());
     case 'POST backups': store.backupNow(); return send(store.backups());
     case 'GET export': {
-      const files = Object.entries(buildExport(store.exportData()));
+      const files = Object.entries(buildExport(store.exportData(), store.findTitle));
       const zip = zipSync(Object.fromEntries(files.map(([path, content]) => [path, strToU8(content)])));
       res.writeHead(200, {
         'Content-Type': 'application/zip',

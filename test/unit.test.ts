@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { seed } from '../server/seed.ts';
 import { Store } from '../server/store.ts';
-import { bodyText, isBlank } from '../shared/doc.ts';
+import { bodyText, isBlank, linkText, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import { buildExport } from '../shared/export.ts';
 import { freeSpot, spotInView } from '../shared/layout.ts';
 import { docToMarkdown } from '../shared/markdown.ts';
@@ -29,6 +29,10 @@ function newStore() {
 const t = (text: string, ...marks: string[]): DocNode => ({ type: 'text', text, marks: marks.map((type) => ({ type })) });
 const p = (...content: (DocNode | string)[]): DocNode => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? t(c) : c)) });
 const doc = (title: string, ...content: DocNode[]): DocNode => ({ type: 'doc', content: [{ type: 'title', content: title ? [t(title)] : [] }, ...content] });
+const titled = (...content: (DocNode | string)[]): DocNode => ({ type: 'doc', content: [{ ...p(...content), type: 'title' }] });
+const link = (cardId: string, name: string | null = null, ...marks: string[]): DocNode =>
+  ({ type: 'cardLink', attrs: { cardId, name }, marks: marks.map((type) => ({ type })) });
+const finder = (docs: Record<string, DocNode>): FindTitle => (cardId) => docs[cardId] && titleLine(docs[cardId]);
 const md = (...content: DocNode[]) => docToMarkdown(doc('T', ...content)).replace(/^# T\n\n/, '').trimEnd();
 const place = (id: string, cardId: string, extra = {}) => ({ id, cardId, x: 0, y: 0, w: 280, h: 100, fit: true, color: 0, ...extra });
 const connect = (id: string, source: string, target: string) => ({ id, source, target, sourceSide: 'right', targetSide: 'left', label: 'why' });
@@ -61,9 +65,83 @@ test('markdown: lists, tasks, quotes and code', () => {
 });
 
 test('body text and blank cards', () => {
-  assert.equal(bodyText(doc('T', p('a', t('b', 'bold')), p('c'))), 'ab\nc');
+  assert.equal(bodyText(doc('T', p('a', t('b', 'bold')), p('c')), () => undefined), 'ab\nc');
   assert.ok(isBlank(doc('', p())));
   assert.ok(!isBlank(doc('x')));
+  // A blank new card is deleted for good, so a link has to count as something written.
+  assert.ok(!isBlank(doc('', p(link('c1')))));
+  assert.ok(!isBlank(titled(link('c1'))));
+});
+
+test('a link shows its own name, or else the title of the card', () => {
+  const find = finder({ a: titled('Spacing') });
+  assert.equal(linkText(link('a'), find), 'Spacing');
+  assert.equal(linkText(link('a', 'my words'), find), 'my words');
+  assert.equal(linkText(link('missing'), find), 'Untitled');
+  assert.equal(linkText(link('missing', 'my words'), find), 'my words');
+  assert.equal(bodyText(doc('T', p('See ', link('a'), ' and ', link('a', 'this'))), find), 'See Spacing and this');
+});
+
+test('titles that link to each other show each title once', () => {
+  const show = (docs: Record<string, DocNode>) => Object.entries(docs).map(([id, d]) => titleOf(id, d, finder(docs)));
+  assert.deepEqual(show({ a: titled('Spacing or ', link('b')), b: titled('Cramming or ', link('a')) }), ['Spacing or Cramming or', 'Cramming or Spacing or']);
+  assert.deepEqual(show({ a: titled(link('b')), b: titled(link('a')) }), ['Untitled', 'Untitled']);
+  assert.deepEqual(show({ a: titled('Me and ', link('a')) }), ['Me and']);
+  // A name of its own always wins, even on a link that leads back.
+  assert.deepEqual(show({ a: titled('Spacing or ', link('b')), b: titled('Cramming or ', link('a', 'that')) }), ['Spacing or Cramming or that', 'Cramming or that']);
+  // Many cards that all link to all others still finish.
+  const ids = Array.from({ length: 30 }, (_, i) => `c${i}`);
+  assert.equal(show(Object.fromEntries(ids.map((id) => [id, titled(...ids.map((other) => link(other)))]))).length, 30);
+});
+
+test('renaming a card carries through to the cards that link to it', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Spacing') });
+  store.createCard({ id: 'c2', doc: titled('More on ', link('c1')) });
+  store.createCard({ id: 'c3', doc: doc('Third', p('See ', link('c2'))) });
+  store.createCard({ id: 'c4', doc: doc('Fourth', p('See ', link('c1', 'my words'))) });
+  const before = store.card('c3');
+  const ids = (q: string) => store.searchCards(q).map((c) => c.id).sort();
+  assert.deepEqual(ids('spacing'), ['c1', 'c2', 'c3']);
+  store.updateCard('c1', { rev: 1, doc: doc('Interleaving') });
+  assert.equal(store.card('c2').title, 'More on Interleaving');
+  assert.deepEqual(ids('interleaving'), ['c1', 'c2', 'c3']);
+  assert.deepEqual(ids('spacing'), []);
+  assert.deepEqual(ids('my words'), ['c4']);
+  // The writing in the linking card didn't change, so an open editor can still save it.
+  assert.equal(store.card('c3').rev, before.rev);
+  assert.equal(store.card('c3').updatedAt, before.updatedAt);
+});
+
+test('renaming ends when titles link in a circle', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'a', doc: titled('One ', link('b')) });
+  store.createCard({ id: 'b', doc: titled('Two ', link('a')) });
+  assert.deepEqual(['a', 'b'].map((c) => store.card(c).title), ['One Two', 'Two One']);
+  store.updateCard('a', { rev: 1, doc: titled('Three ', link('b')) });
+  assert.deepEqual(['a', 'b'].map((c) => store.card(c).title), ['Three Two', 'Two Three']);
+});
+
+test('linked from: only cards that are not in the trash, and never the card itself', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Target', p(link('c1'))) });
+  store.createCard({ id: 'c2', doc: doc('Linking', p('twice ', link('c1'), link('c1'))) });
+  store.createCard({ id: 'c3', doc: doc('Gone', p(link('c1'))) });
+  store.createCard({ id: 'c4', doc: doc('Only writes about "cardId":"c1"') });
+  store.deleteCard('c3');
+  assert.deepEqual(store.linksTo('c1'), [{ id: 'c2', title: 'Linking' }]);
+});
+
+test('a card with only a link goes to the trash, and links to it keep its title', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Target') });
+  store.createCard({ id: 'c2', doc: doc('', p(link('c1'))) });
+  store.deleteCard('c2');
+  store.deleteCard('c1');
+  assert.deepEqual(store.trash().map((i) => i.id).sort(), ['c1', 'c2']);
+  assert.deepEqual(store.linkedCards(), [{ id: 'c1', title: doc('Target').content![0], inTrash: true }]);
+  store.restore('card', 'c1');
+  assert.equal(store.linkedCards()[0].inTrash, false);
 });
 
 test('one card can sit on several boards, and edits show everywhere', () => {
@@ -208,7 +286,7 @@ test('export: unique safe names and a canvas that points at real files', () => {
     rev: 1, placements: [place('p1', 'c1', { color: 5 }), place('p2', 'c2')], connections: [connect('k', 'p1', 'g')],
     groups: [{ id: 'g', title: 'Group', x: 0, y: 0, w: 500, h: 500, color: 1 }],
   });
-  const files = buildExport(store.exportData());
+  const files = buildExport(store.exportData(), store.findTitle);
   assert.ok(files['Cards/What why.md'] && files['Cards/what why 2.md'] && files['Cards/Untitled.md']);
   assert.ok(Object.keys(files).every((f) => Buffer.byteLength(f.split('/').at(-1)!) <= 255));
   const canvas = JSON.parse(files['Boards/My board.canvas']);
@@ -217,6 +295,20 @@ test('export: unique safe names and a canvas that points at real files', () => {
   assert.deepEqual(canvas.nodes.slice(1).map((n: any) => n.color), ['5', undefined]);
   assert.deepEqual(canvas.edges[0], { id: 'k', fromNode: 'p1', fromSide: 'right', toNode: 'g', toSide: 'left', label: 'why' });
   assert.equal(JSON.parse(files['drey.json']).cards.length, 4);
+});
+
+test('export: links lead to the other file, and stay as plain text when there is none', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('100% sure (maybe)') });
+  store.createCard({ id: 'c2', doc: doc('Deleted') });
+  store.createCard({ id: 'c3', doc: { type: 'doc', content: [titled('On ', link('c1')).content![0],
+    p('See ', link('c1'), ', ', link('c1', 'my [words]', 'bold'), ' and ', link('c2'))] } });
+  store.deleteCard('c2');
+  const files = buildExport(store.exportData(), store.findTitle);
+  const target = '100%25%20sure%20(maybe).md';
+  assert.ok(files[`Cards/${decodeURIComponent(target)}`]);
+  assert.equal(files['Cards/On 100% sure (maybe).md'],
+    `# On [100% sure (maybe)](<${target}>)\n\nSee [100% sure (maybe)](<${target}>), [**my \\[words\\]**](<${target}>) and Deleted\n`);
 });
 
 test('a new card goes to the middle of the view, or to the closest free spot around it', () => {

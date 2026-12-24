@@ -28,6 +28,14 @@ export interface CardSummary {
   updatedAt: number;
 }
 
+/** A card that some other card links to. */
+export interface LinkedCard {
+  id: string;
+  /** The first line of the card, which can contain links itself. */
+  title: DocNode;
+  inTrash: boolean;
+}
+
 export interface Board {
   id: string;
   name: string;

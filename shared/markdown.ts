@@ -1,4 +1,4 @@
-import { titleOf } from './doc.ts';
+import { titleLine } from './doc.ts';
 import type { DocNode } from './types.ts';
 
 const MARK_ORDER = ['link', 'bold', 'italic', 'strike', 'underline'] as const;
@@ -131,7 +131,7 @@ function blocks(nodes: DocNode[]): string {
 }
 
 export function docToMarkdown(doc: DocNode): string {
-  const title = titleOf(doc);
+  const title = inline(titleLine(doc)?.content).trim();
   const body = blocks((doc.content ?? []).filter((n) => n.type !== 'title'));
-  return [title && `# ${escapeText(title)}`, body].filter(Boolean).join('\n\n') + '\n';
+  return [title && `# ${title}`, body].filter(Boolean).join('\n\n') + '\n';
 }
