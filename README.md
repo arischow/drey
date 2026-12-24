@@ -57,6 +57,14 @@ To go back to a backup:
 
 Settings can also export everything as Markdown files and [JSON Canvas](https://jsoncanvas.org) boards.
 
+### From Heptabase
+
+This brings over a board from a Heptabase backup, with its cards and all the cards they lead to:
+
+    node server/heptabase.ts path/to/Heptabase-Data-Backup-… "Name of the board" data
+
+The last part is the folder to put it into. Another folder is good for trying it out first. Cards that are already in drey stay as they are, and it says what it had to leave out. If there is something it doesn't know yet, it stops before it changes anything.
+
 ## Development
 
 ```sh

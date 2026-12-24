@@ -166,7 +166,8 @@ export class Store {
     this.run('INSERT INTO cards_fts (card_id, title, body) VALUES (?, ?, ?)', card.id, card.title, card.body);
   }
 
-  createCard(input: any): Card {
+  /** `dates` is for cards that were first written somewhere else. */
+  createCard(input: any, dates?: { createdAt: number; updatedAt: number }): Card {
     const cardId = id(input?.id);
     const doc = document(input.doc);
     return this.write((now) => {
@@ -175,7 +176,7 @@ export class Store {
       if (this.get('SELECT 1 FROM cards WHERE id = ?', cardId)) throw new HttpError(409, 'Card already exists');
       this.run(
         'INSERT INTO cards (id, title, body, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        cardId, title, body, JSON.stringify(doc), now, now,
+        cardId, title, body, JSON.stringify(doc), dates?.createdAt ?? now, dates?.updatedAt ?? now,
       );
       this.index({ id: cardId, title, body });
       this.renameLinks(cardId);
