@@ -154,8 +154,8 @@ test('a long title in All cards goes on in the next line, with room below it', a
   await drey.open();
   await drey.openGallery();
   const tile = drey.tile(title);
-  // The titles are there a moment before the rest of the cards.
-  await expect(tile.getByText('A heading')).toBeVisible();
+  // The titles are there a moment before the rest of the cards, with only the words of it below them.
+  await expect(tile.locator('h1', { hasText: 'A heading' })).toBeVisible();
   const { edge, words, lines, gap } = await tile.evaluate((element) => {
     const [name, heading] = element.querySelectorAll('h1');
     // How wide the words are, and not only the line they are in.
