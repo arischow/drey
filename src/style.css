@@ -198,6 +198,20 @@ main { position: relative; flex: 1; min-width: 0; }
 .card-text ul[data-type='taskList'] li > div { flex: 1; min-width: 0; }
 .card-text input[type='checkbox'] { width: 15px; height: 15px; margin: 3px 0 0; accent-color: var(--accent); cursor: pointer; }
 .card-text li[data-checked='true'] > div { color: var(--muted); text-decoration: line-through; }
+.card-text .toggle { display: flex; gap: 5px; }
+.card-text .toggle.is-empty::before { content: none; }
+.toggle-content { flex: 1; min-width: 0; }
+.toggle-content > * { margin: 0; }
+.toggle-content > * + * { margin-top: .4em; }
+.toggle[data-folded] > .toggle-content > :not(:first-child) { display: none; }
+/* As high as the first line, so the arrow is in the middle of it. As wide as the boxes of to-dos with their gap, so the text is below theirs. */
+.toggle-arrow { display: grid; place-items: center; flex: none; width: 21px; height: 1.5em; margin-left: -3px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); }
+.toggle-arrow:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.toggle-arrow::before { content: ''; width: .62em; height: .62em; background: currentColor; clip-path: polygon(18% 0, 95% 50%, 18% 100%); transition: rotate .12s; }
+.toggle:not([data-folded]) > .toggle-arrow::before { rotate: 90deg; }
+.toggle:has(> .toggle-content > :only-child) > .toggle-arrow { opacity: .5; }
+.toggle:has(> .toggle-content > h1:first-child) > .toggle-arrow { font-size: 1.12em; }
+.toggle:has(> .toggle-content > h2:first-child) > .toggle-arrow { font-size: 1.03em; }
 .card-text blockquote { padding-left: 11px; border-left: 3px solid color-mix(in srgb, var(--tint, var(--line)) 60%, transparent); color: var(--muted); }
 .card-text code { padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 8%, transparent); font: .92em ui-monospace, monospace; }
 .card-text pre { padding: 9px 11px; border-radius: 7px; background: color-mix(in srgb, var(--ink) 7%, transparent); white-space: pre-wrap; }

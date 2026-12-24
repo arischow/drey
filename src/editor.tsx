@@ -5,13 +5,15 @@ import { NodeSelection, Selection } from '@tiptap/pm/state';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { linkedIds, mapLinks } from '../shared/doc.ts';
 import type { DocNode } from '../shared/types.ts';
 import { CardLink, cursorAfter, nameLink, searchForLink, selectedLink, typeBracket } from './cardLink.ts';
 import { Icon, IconButton, type IconName } from './icons.tsx';
 import { composing } from './keys.ts';
 import { Paste } from './paste.ts';
-import { findTitle, followLink, isGone, linkLabel, stopEditing, toggleTask, updateDoc, useStore } from './store.ts';
+import { findTitle, followLink, isGone, linkLabel, stopEditing, toggleFold, toggleTask, updateDoc, useStore } from './store.ts';
+import { leaveToggle, onToggleLine, Toggle, toggleToggle } from './toggle.ts';
 
 /** Every card is a title followed by any blocks, so the first line is always its name. */
 const CardDocument = TiptapNode.create({ name: 'doc', topNode: true, content: 'title block*' });
@@ -35,6 +37,7 @@ const extensions = [
   }),
   TaskList,
   TaskItem.configure({ nested: true }),
+  Toggle,
   Placeholder.configure({
     showOnlyCurrent: false,
     placeholder: ({ node, editor }) =>
@@ -68,6 +71,7 @@ function toHtml(cardId: string, doc: DocNode, links: string): string {
 }
 
 const linkAt = (target: EventTarget) => (target as HTMLElement).closest<HTMLElement>('.card-link');
+const arrowAt = (target: EventTarget) => (target as HTMLElement).closest<HTMLElement>('.toggle-arrow');
 function follow(link: HTMLElement) {
   // Otherwise the next Enter would follow the link again instead of acting on the card it led to.
   link.blur();
@@ -87,6 +91,16 @@ export const CardText = memo(function CardText({ cardId, doc }: { cardId: string
           e.stopPropagation();
           toggleTask(cardId, [...e.currentTarget.querySelectorAll('input[type=checkbox]')].indexOf(target));
         }
+        const arrow = arrowAt(target);
+        if (arrow) {
+          e.stopPropagation();
+          const card = e.currentTarget;
+          const arrows = () => [...card.querySelectorAll<HTMLElement>('.toggle-arrow')];
+          const index = arrows().indexOf(arrow);
+          // This draws the text again. Someone using the keyboard should still be on the same arrow then.
+          flushSync(() => toggleFold(cardId, index));
+          if (!e.detail) arrows()[index]?.focus();
+        }
         const link = linkAt(target);
         if (!link) return;
         e.stopPropagation();
@@ -95,6 +109,7 @@ export const CardText = memo(function CardText({ cardId, doc }: { cardId: string
         follow(link);
       }}
       onKeyDown={(e) => {
+        if (arrowAt(e.target)) e.stopPropagation();
         const link = linkAt(e.target);
         if (!link || e.key !== 'Enter') return;
         e.stopPropagation();
@@ -178,10 +193,12 @@ function FormatBar({ editor, cardId }: { editor: Editor; cardId: string }) {
       cardLink: !!selectedLink(editor.state),
       h1: editor.isActive('heading', { level: 1 }), h2: editor.isActive('heading', { level: 2 }),
       bulletList: editor.isActive('bulletList'), orderedList: editor.isActive('orderedList'), taskList: editor.isActive('taskList'),
-      blockquote: editor.isActive('blockquote'), codeBlock: editor.isActive('codeBlock'),
+      blockquote: editor.isActive('blockquote'), codeBlock: editor.isActive('codeBlock'), toggle: onToggleLine(editor.state),
     }),
   });
   const chain = () => editor.chain().focus();
+  /** For what can't be the first line of a toggle. */
+  const chainOutside = () => { leaveToggle(editor); return chain(); };
   const button = (label: string, on: boolean, run: () => void, content: IconName | ReactNode, inTitle = false) => (
     <IconButton label={label} aria-pressed={on} disabled={active.inTitle && !inTitle} onClick={run}>
       {typeof content === 'string' && content.length > 2 ? <Icon name={content as IconName} /> : content}
@@ -269,11 +286,12 @@ function FormatBar({ editor, cardId }: { editor: Editor; cardId: string }) {
       {button('Link to a website', active.link, () => setForm('address'), 'link')}
       {button('Inline code', active.code, () => chain().toggleCode().run(), 'code')}
       <span className="divider" />
-      {button('Bulleted list', active.bulletList, () => chain().toggleBulletList().run(), 'bullets')}
-      {button('Numbered list', active.orderedList, () => chain().toggleOrderedList().run(), 'numbers')}
-      {button('To-do list', active.taskList, () => chain().toggleTaskList().run(), 'tasks')}
-      {button('Quote', active.blockquote, () => chain().toggleBlockquote().run(), 'quote')}
-      {button('Code block', active.codeBlock, () => chain().toggleCodeBlock().run(), <span className="mono">{'{}'}</span>)}
+      {button('Bulleted list', active.bulletList, () => chainOutside().toggleBulletList().run(), 'bullets')}
+      {button('Numbered list', active.orderedList, () => chainOutside().toggleOrderedList().run(), 'numbers')}
+      {button('To-do list', active.taskList, () => chainOutside().toggleTaskList().run(), 'tasks')}
+      {button('Toggle', active.toggle, () => { editor.view.focus(); toggleToggle(editor); }, 'toggle')}
+      {button('Quote', active.blockquote, () => chainOutside().toggleBlockquote().run(), 'quote')}
+      {button('Code block', active.codeBlock, () => chainOutside().toggleCodeBlock().run(), <span className="mono">{'{}'}</span>)}
     </div>
   );
 }

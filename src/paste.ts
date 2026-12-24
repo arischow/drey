@@ -81,6 +81,17 @@ function readTaskLists(root: Element) {
   }
 }
 
+/** The first line of a toggle on a website is only a line here if it's a paragraph or a heading. */
+function readToggles(root: Element) {
+  for (const line of root.querySelectorAll('details > summary')) {
+    const heading = line.querySelector('h1, h2, h3, h4, h5, h6');
+    const only = heading?.textContent.trim() === line.textContent.trim();
+    if (!only) for (const inner of line.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6')) inner.replaceWith(...inner.childNodes);
+    line.parentElement!.prepend(heading && only ? heading : make('p', ...line.childNodes));
+    line.remove();
+  }
+}
+
 /** Whether a cell has more in it than fits into one line, as in the tables that websites use to arrange a page. */
 const isLong = (cell: Element) => !!cell.querySelector('ul, ol, dl, pre, blockquote, h1, h2, h3, h4, h5, h6, hr, section, article, figure')
   || [...cell.querySelectorAll('p, div')].filter((e) => !isEmpty(e) && !e.querySelector('p, div')).length > 1;
@@ -123,6 +134,7 @@ function tidy(html: string): string {
   body.prepend(...head.querySelectorAll('style'), ...body.querySelectorAll('style'));
   readWordLists(body);
   readTaskLists(body);
+  readToggles(body);
   readTables(body);
   return body.innerHTML;
 }

@@ -33,7 +33,8 @@ function savedViewport(boardId: string): Viewport | undefined {
 export const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
-const onCardLink = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('.card-link');
+/** Links and the arrows of toggles do something of their own, wherever they are. */
+const hasOwnUse = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('.card-link, .toggle-arrow');
 
 /** Which side of a card a line should attach to when it comes from the given point. */
 function nearestSide(node: BoardNode, from: { x: number; y: number }): Side {
@@ -109,7 +110,7 @@ export function Board({ boardId }: { boardId: string }) {
       else if (key === 'delete' || key === 'backspace') {
         const links = s.edges.filter((x) => x.selected).map((x) => x.id);
         if (picked.length || links.length) run(() => removeFromBoard(picked.map((n) => n.id), links));
-      } else if (key === 'enter' && !onCardLink(e.target)) {
+      } else if (key === 'enter' && !hasOwnUse(e.target)) {
         const link = s.edges.find((x) => x.selected);
         if (picked.length === 1 && picked[0].type === 'card') { const { cardId } = picked[0].data; run(() => edit(cardId, 'board')); }
         else if (!picked.length && link) run(() => useStore.setState({ editingEdge: link.id }));
@@ -147,7 +148,7 @@ export function Board({ boardId }: { boardId: string }) {
         onNodeDragStop={endChange}
         onSelectionDragStart={(_e, dragged) => beginDrag(dragged)}
         onSelectionDragStop={endChange}
-        onNodeDoubleClick={(e, n) => { if (n.type === 'card' && !(e.target instanceof HTMLInputElement) && !onCardLink(e.target)) edit(n.data.cardId, 'board'); }}
+        onNodeDoubleClick={(e, n) => { if (n.type === 'card' && !(e.target instanceof HTMLInputElement) && !hasOwnUse(e.target)) edit(n.data.cardId, 'board'); }}
         onNodeClick={(_e, n) => { const { editing } = useStore.getState(); if (n.type !== 'card' || editing?.cardId !== n.data.cardId) stopEditing(); }}
         onEdgeClick={stopEditing}
         onEdgeDoubleClick={(_e, x) => useStore.setState({ editingEdge: x.id })}

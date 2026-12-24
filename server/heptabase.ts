@@ -87,8 +87,13 @@ export function convert(backup: Backup, boardName: string): Imported {
         case 'paragraph': out.push(node('paragraph', inline(n.content, where))); break;
         case 'heading': out.push(node('heading', inline(n.content, where), { level: n.attrs.level })); break;
         case 'bullet_list_item': bullet(n); break;
-        // Nothing folds in drey, so what was folded away is now simply there: under its heading, or as part of a list.
-        case 'toggle_list_item': if (n.content[0].type === 'heading') out.push(...blocks(n.content, where)); else bullet(n); break;
+        case 'toggle_list_item': {
+          const content = blocks(n.content, where);
+          // In drey, its first line is always text or a heading.
+          if (!['paragraph', 'heading'].includes(content[0]?.type)) content.unshift(node('paragraph', []));
+          out.push(node('toggle', content, { folded: !!n.attrs?.folded }));
+          break;
+        }
         case 'image': out.push(website(n.attrs.src ?? unknown('an image file', where), 'Image')); break;
         case 'video': out.push(website(n.attrs.url ?? unknown('a video file', where))); break;
         case 'embed': {

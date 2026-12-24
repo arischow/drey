@@ -68,6 +68,24 @@ test('markdown: lists, tasks, quotes and code', () => {
   assert.equal(md(p('a', { type: 'hardBreak' }, 'b')), 'a\\\nb');
 });
 
+test('markdown: toggles become what other apps can fold', () => {
+  const toggle = (...content: DocNode[]): DocNode => ({ type: 'toggle', attrs: { folded: true }, content });
+  const h = (level: number, text: string): DocNode => ({ type: 'heading', attrs: { level }, content: [t(text)] });
+  assert.equal(md(toggle(h(2, 'Dances'), p('They dance'), toggle(h(3, 'Round'), p('Near')))), '## Dances\n\nThey dance\n\n### Round\n\nNear');
+  assert.equal(md(p('a'), toggle(p('one'), p('inside'), toggle(p('deeper'))), toggle(p('two')), p('b')), 'a\n\n- one\n\n  inside\n  - deeper\n- two\n\nb');
+  assert.equal(md({ type: 'bulletList', content: [{ type: 'listItem', content: [p('item'), toggle(h(1, 'Large'), p('x'))] }] }), '- item\n\n  # Large\n\n  x');
+  assert.equal(bodyText(doc('T', toggle(p('one'), p('inside'))), () => undefined), 'one\ninside');
+});
+
+test('folding something keeps the date of the card', () => {
+  const { store } = newStore();
+  const folding = (folded: boolean, inside: string) => doc('T', { type: 'toggle', attrs: { folded }, content: [p('line'), p(inside)] });
+  store.createCard({ id: 'c1', doc: folding(false, 'a') }, { createdAt: 1, updatedAt: 1 });
+  const folded = store.updateCard('c1', { rev: 1, doc: folding(true, 'a') });
+  assert.deepEqual([folded.updatedAt, folded.rev, folded.doc], [1, 2, folding(true, 'a')]);
+  assert.ok(store.updateCard('c1', { rev: 2, doc: folding(true, 'b') }).updatedAt > 1);
+});
+
 test('body text and blank cards', () => {
   assert.equal(bodyText(doc('T', p('a', t('b', 'bold')), p('c')), () => undefined), 'ab\nc');
   assert.ok(isBlank(doc('', p())));
@@ -417,7 +435,10 @@ test('a board from Heptabase arrives with its cards and the ones they lead to', 
   const imported = convert(heptabase(), 'Bees');
   assert.equal(save(store, imported), 0);
   const text = (id: string) => docToMarkdown(store.card(id).doc).trimEnd();
-  assert.equal(text('book'), '# All About Bees\n\n## Dances\n\nThey **dance**\n\n> Bees waggle.\n\nFunny!\n\n- one\n  - deeper\n- two\n- folded\n\n  inside');
+  assert.equal(text('book'), '# All About Bees\n\n## Dances\n\nThey **dance**\n\n> Bees waggle.\n\nFunny!\n\n- one\n  - deeper\n- two\n\n<!-- -->\n\n- folded\n\n  inside');
+  const toggles = store.card('book').doc.content!.filter((n) => n.type === 'toggle');
+  assert.deepEqual(toggles.map((n) => [n.attrs, n.content!.map((c) => c.type)]),
+    [[{ folded: true }, ['heading', 'paragraph', 'blockquote', 'paragraph']], [{ folded: true }, ['paragraph', 'paragraph']]]);
   const { content } = store.card('dance').doc;
   const plainWord = (text: string) => ({ type: 'text', text });
   assert.deepEqual(content![0].content, [plainWord('The '), plainWord('dance')]);

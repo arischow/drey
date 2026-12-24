@@ -448,18 +448,21 @@ export function updateDoc(cardId: string, doc: DocNode) {
   saveCard(cardId);
 }
 
-export function toggleTask(cardId: string, index: number) {
+/** Changes the given one of a card's to-dos or toggles, counted from the top as on the page. */
+function flip(cardId: string, type: string, attr: string, index: number) {
   const card = get().cards[cardId];
   if (!card) return;
   let seen = -1;
   const visit = (node: DocNode): DocNode => {
     let next = node;
-    if (node.type === 'taskItem' && ++seen === index) next = { ...node, attrs: { ...node.attrs, checked: !node.attrs?.checked } };
+    if (node.type === type && ++seen === index) next = { ...node, attrs: { ...node.attrs, [attr]: !node.attrs?.[attr] } };
     return next.content ? { ...next, content: next.content.map(visit) } : next;
   };
   updateDoc(cardId, visit(card.doc));
   set((s) => ({ epochs: { ...s.epochs, [cardId]: (s.epochs[cardId] ?? 0) + 1 } }));
 }
+export const toggleTask = (cardId: string, index: number) => flip(cardId, 'taskItem', 'checked', index);
+export const toggleFold = (cardId: string, index: number) => flip(cardId, 'toggle', 'folded', index);
 
 const selectOnly = (nodes: BoardNode[], ids: Set<string>) => nodes.map((n) => (!!n.selected === ids.has(n.id) ? n : { ...n, selected: ids.has(n.id) }));
 

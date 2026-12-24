@@ -18,6 +18,7 @@ if (existsSync(target)) throw new Error(`${target} is already there. What an old
 const code = resolve(process.env.DREY_CODE ?? join(import.meta.dirname, '../..'));
 const { Store } = await import(join(code, 'server/store.ts')) as typeof import('../../server/store.ts');
 const knowsLinks = 'linksTo' in Store.prototype;
+const knowsToggles = existsSync(join(code, 'src/toggle.ts'));
 
 const text = (value: string, ...marks: (string | { type: string; attrs: object })[]): DocNode =>
   ({ type: 'text', text: value, ...(marks.length && { marks: marks.map((m) => (typeof m === 'string' ? { type: m } : m)) }) }) as DocNode;
@@ -46,6 +47,12 @@ const cards: Record<string, DocNode> = {
       node('taskItem', { checked: false }, p(text('Not done')), node('taskList', undefined, node('taskItem', { checked: true }, p(text('Part of it')))))),
     node('blockquote', undefined, p(text('Someone said this.'))),
     node('codeBlock', { language: null }, text('if (a[[0]] < 1) {\n  b = "<b>";\n}')),
+    ...(knowsToggles ? [
+      node('toggle', { folded: false }, node('heading', { level: 1 }, text('Large and open')), p(text('Can be folded away.')),
+        node('toggle', { folded: true }, p(text('Folded')), p(text('Nobody sees this right away.')), node('bulletList', undefined, node('listItem', undefined, p(text('Not this either')))))),
+      node('toggle', { folded: true }, node('heading', { level: 2 }, text('Small and folded')), p(text('Hidden'))),
+      node('toggle', { folded: false }, p(text('Nothing in it yet'))),
+    ] : []),
     node('horizontalRule', undefined),
     p(text('The end'))),
   'other-letters': doc([text('学习笔记 – Größe, naïve, עברית 🐿️')], p(text('间隔重复比一次学完更有效。')), p(text('Two  spaces, a\ttab, and [[brackets]] that aren’t a link.'))),

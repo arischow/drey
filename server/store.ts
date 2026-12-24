@@ -68,6 +68,8 @@ const str = (v: unknown, max = 2000) => (typeof v === 'string' && v.length <= ma
 const col = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 6 ? (v as Color) : bad('colour'));
 const side = (v: unknown) => (SIDES.has(v as string) ? (v as Side) : bad('side'));
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : bad('list'));
+/** What a card says, without what is folded in it. */
+const said = (doc: DocNode) => JSON.stringify(doc, (key, value) => (key === 'folded' ? undefined : value));
 const document = (v: unknown): DocNode => {
   const doc = v as DocNode;
   return doc?.type === 'doc' && doc.content?.[0]?.type === 'title' ? doc : bad('document');
@@ -193,7 +195,9 @@ export class Store {
       const body = bodyText(doc, this.findTitle);
       this.run(
         'UPDATE cards SET title = ?, body = ?, doc = ?, rev = rev + 1, updated_at = ? WHERE id = ?',
-        title, body, JSON.stringify(doc), now, cardId,
+        title, body, JSON.stringify(doc),
+        // Folding something to read it isn't a change that brings the card to the top of the list.
+        said(doc) === said(current.doc) ? current.updatedAt : now, cardId,
       );
       this.index({ id: cardId, title, body });
       if (title !== current.title) this.renameLinks(cardId);

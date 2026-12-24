@@ -198,6 +198,22 @@ test('to-do lists from GitHub keep their ticks', async ({ drey }) => {
   await expect(boxes.nth(2)).not.toBeChecked();
 });
 
+test('what can be folded on a website becomes a toggle', async ({ drey }) => {
+  await drey.type('Pasted');
+  await drey.press('Enter');
+  await drey.paste('Setup', `<meta charset='utf-8'><p>Before</p><details><summary>Setup <b>first</b></summary>\n<p>Install it.</p><details open><summary><h3>More</h3></summary>Run it.</details></details><details><summary><div><h3>Two</h3> parts</div></summary><p>Hidden</p></details><p>After</p>`);
+  const { editor } = drey;
+  await expect(editor.locator('.toggle')).toHaveCount(3);
+  await expect(editor.locator('.toggle').first().locator('> .toggle-content > :first-child')).toHaveText('Setup first');
+  await expect(editor.locator('.toggle').first().locator('strong')).toHaveText('first');
+  await expect(editor.locator('.toggle .toggle h3')).toHaveText('More');
+  await expect(editor.getByText('Install it.')).toBeHidden();
+  await editor.getByRole('button', { name: 'Unfold' }).first().click();
+  await expect(editor.getByText('Install it.')).toBeVisible();
+  await expect(editor.getByText('Run it.')).toBeVisible();
+  expect(await outline(editor)).toEqual(['Pasted', 'Before', 'Setup first', 'Install it.', 'More', 'Run it.', 'Two parts', 'Hidden', 'After']);
+});
+
 test('lists and to-dos copied from a card stay what they were', async ({ drey }) => {
   await drey.type('Pasted');
   await drey.press('Enter');

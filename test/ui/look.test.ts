@@ -69,6 +69,23 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
     await expect(drey.editor).toBeFocused();
     await expect(drey.linkedFrom).toHaveCount(1);
   },
+  'toggles while reading': async (drey) => {
+    await drey.page.setViewportSize({ width: 1280, height: 1500 });
+    await drey.press('Meta+k');
+    await drey.type('One of everything');
+    await drey.press('Enter');
+    await expect(drey.picker).toHaveCount(0);
+    await drey.still();
+    await drey.page.getByTitle('Back to 100%').click();
+    await expect(drey.card('One of everything').locator('.toggle')).toHaveCount(4);
+  },
+  'toggles while writing': async (drey) => {
+    await drey.openGallery();
+    await drey.tile('One of everything').click();
+    await drey.editor.getByText('Small and folded').click();
+    await expect(drey.button('Toggle')).toHaveAttribute('aria-pressed', 'true');
+    await drey.editor.getByText('The end').scrollIntoViewIfNeeded();
+  },
   settings: async (drey) => {
     await drey.button('Settings').click();
     await expect(drey.page.locator('dialog.settings li').first()).toBeVisible();
