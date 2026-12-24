@@ -7,6 +7,7 @@ import { CARD_WIDTH, spotInView } from '../shared/layout.ts';
 import type { Side } from '../shared/types.ts';
 import { CARD_DRAG } from './drag.ts';
 import { Icon, IconButton } from './icons.tsx';
+import { composing } from './keys.ts';
 import { CardOnBoard, Colors, Link, Section } from './nodes.tsx';
 import { Picker } from './Picker.tsx';
 import {
@@ -31,6 +32,9 @@ function savedViewport(boardId: string): Viewport | undefined {
 
 export const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
+/** Links and the arrows of toggles do something of their own, wherever they are. */
+const hasOwnUse = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('.card-link, .toggle-arrow');
 
 /** Which side of a card a line should attach to when it comes from the given point. */
 function nearestSide(node: BoardNode, from: { x: number; y: number }): Side {
@@ -86,13 +90,14 @@ export function Board({ boardId }: { boardId: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || document.querySelector('dialog[open]')) return;
+      if (composing(e) || document.querySelector('dialog[open]')) return;
       const command = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const run = (work: () => void) => { e.preventDefault(); work(); };
-      if (command && key === 'k') return run(togglePicker);
-      if (typing(e.target)) return;
       const s = useStore.getState();
+      // While writing, this key links to a card instead.
+      if (command && key === 'k') return s.editing ? undefined : run(togglePicker);
+      if (typing(e.target)) return;
       const picked = s.nodes.filter((n) => n.selected);
       if (command && key === 'z') run(e.shiftKey ? redo : undo);
       else if (command && key === 'y') run(redo);
@@ -105,7 +110,7 @@ export function Board({ boardId }: { boardId: string }) {
       else if (key === 'delete' || key === 'backspace') {
         const links = s.edges.filter((x) => x.selected).map((x) => x.id);
         if (picked.length || links.length) run(() => removeFromBoard(picked.map((n) => n.id), links));
-      } else if (key === 'enter') {
+      } else if (key === 'enter' && !hasOwnUse(e.target)) {
         const link = s.edges.find((x) => x.selected);
         if (picked.length === 1 && picked[0].type === 'card') { const { cardId } = picked[0].data; run(() => edit(cardId, 'board')); }
         else if (!picked.length && link) run(() => useStore.setState({ editingEdge: link.id }));
@@ -143,7 +148,7 @@ export function Board({ boardId }: { boardId: string }) {
         onNodeDragStop={endChange}
         onSelectionDragStart={(_e, dragged) => beginDrag(dragged)}
         onSelectionDragStop={endChange}
-        onNodeDoubleClick={(e, n) => { if (n.type === 'card' && !(e.target instanceof HTMLInputElement)) edit(n.data.cardId, 'board'); }}
+        onNodeDoubleClick={(e, n) => { if (n.type === 'card' && !(e.target instanceof HTMLInputElement) && !hasOwnUse(e.target)) edit(n.data.cardId, 'board'); }}
         onNodeClick={(_e, n) => { const { editing } = useStore.getState(); if (n.type !== 'card' || editing?.cardId !== n.data.cardId) stopEditing(); }}
         onEdgeClick={stopEditing}
         onEdgeDoubleClick={(_e, x) => useStore.setState({ editingEdge: x.id })}

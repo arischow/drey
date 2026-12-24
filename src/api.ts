@@ -1,4 +1,4 @@
-import type { BackupInfo, Board, BoardContents, Card, CardSummary, DocNode, Layout, TrashItem } from '../shared/types.ts';
+import type { BackupInfo, Board, BoardContents, Card, CardSummary, DocNode, Layout, LinkedCard, TrashItem } from '../shared/types.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -27,6 +27,9 @@ export const api = {
   cards: (q: string, text = 0) => call<CardSummary[]>('GET', `cards?q=${encodeURIComponent(q)}&text=${text}`),
   card: (id: string) => call<Card>('GET', `cards/${id}`),
   boardsWith: (cardId: string) => call<Board[]>('GET', `cards/${cardId}/boards`),
+  linksTo: (cardId: string) => call<Pick<Card, 'id' | 'title'>[]>('GET', `cards/${cardId}/links`),
+  /** Every card that some other card links to. */
+  linkedCards: () => call<LinkedCard[]>('GET', 'links'),
   createCard: (card: { id: string; doc: DocNode }) => call<Card>('POST', 'cards', card),
   updateCard: (id: string, change: { rev: number; doc: DocNode }) => call<Card>('PATCH', `cards/${id}`, change),
   deleteCard: (id: string) => call('DELETE', `cards/${id}`),
@@ -37,6 +40,9 @@ export const api = {
   deleteBoard: (id: string) => call('DELETE', `boards/${id}`),
   saveLayout: (id: string, rev: number, layout: Layout) => call<Board>('PUT', `boards/${id}/layout`, { rev, ...layout }),
   trash: () => call<TrashItem[]>('GET', 'trash'),
+  /** Answers with the cards that changed because they link to a deleted one. */
+  deleteForGood: (items: Pick<TrashItem, 'kind' | 'id'>[]) =>
+    call<{ changed: string[] }>('DELETE', 'trash', { items: items.map(({ kind, id }) => ({ kind, id })) }),
   restore: (item: Pick<TrashItem, 'kind' | 'id'>) => call('POST', `trash/${item.id}/restore`, { kind: item.kind }),
   backups: () => call<BackupInfo>('GET', 'backups'),
   backupNow: () => call<BackupInfo>('POST', 'backups', {}),

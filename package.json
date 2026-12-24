@@ -11,9 +11,13 @@
     "start": "vite build --logLevel warn && node --disable-warning=ExperimentalWarning server/index.ts",
     "dev": "node --disable-warning=ExperimentalWarning server/index.ts --dev",
     "build": "vite build",
-    "mac": "sh mac/build.sh",
+    "mac": "node --disable-warning=ExperimentalWarning mac/app.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --test test/unit.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --test test/unit.test.ts",
+    "test:ui": "vite build --logLevel warn && playwright test",
+    "look": "vite build --logLevel warn && playwright test look.test.ts --project webkit",
+    "try": "node --disable-warning=ExperimentalWarning mac/try.ts",
+    "ship": "node --disable-warning=ExperimentalWarning mac/ship.ts"
   },
   "dependencies": {
     "@tiptap/core": "^3.35.3",
@@ -29,6 +33,7 @@
     "zustand": "^5.1.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

@@ -6,6 +6,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import type { Color } from '../shared/types.ts';
 import { CardEditor, CardText } from './editor.tsx';
 import { IconButton } from './icons.tsx';
+import { composing } from './keys.ts';
 import {
   beginChange, edit, endChange, openPanel, removeFromBoard, setColor, setFit, setLabel, setSectionTitle, useStore,
   type CardNode, type LinkEdge, type SectionNode,
@@ -80,7 +81,8 @@ export const Section = memo(function Section({ id, data, selected }: NodeProps<S
           ? <input ref={input} className="nodrag" value={title} aria-label="Group name" autoFocus onChange={(e) => setTitle(e.target.value)} onBlur={finish}
               onKeyDown={(e) => {
                 e.stopPropagation();
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) finish();
+                if (composing(e.nativeEvent)) return;
+                if (e.key === 'Enter') finish();
                 if (e.key === 'Escape') { setTitle(data.title); setNaming(false); }
               }} />
           : data.title || 'Untitled group'}
@@ -139,7 +141,8 @@ function LabelInput({ initial, onDone }: { initial: string; onDone: (value: stri
       onFocus={(e) => e.target.select()} onChange={(e) => setValue(e.target.value)} onBlur={() => finish(value)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) finish(value);
+        if (composing(e.nativeEvent)) return;
+        if (e.key === 'Enter') finish(value);
         if (e.key === 'Escape') finish(initial);
       }} />
   );

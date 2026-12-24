@@ -3,10 +3,11 @@ import Foundation
 /// Runs drey's Node server in the background: the same one `pnpm start` runs in a terminal.
 @MainActor
 final class Server {
-    /// Where to find everything. `mac/build.sh` writes these into the app's Info.plist.
+    /// Where to find everything. `mac/build.sh` puts the code into the app, and the other two into its Info.plist.
     struct Config {
         var node: URL
-        var project: URL
+        /// The folder with drey's own code: a copy inside the app, or the project itself in the tests.
+        var code: URL
         var data: URL
         /// Not the port `pnpm start` uses, so the two don't get in each other's way.
         /// It has to stay the same: the page's own storage, such as the last open board, belongs to this address.
@@ -32,9 +33,9 @@ final class Server {
 
     /// Returns once the server answers.
     func start() async throws {
-        for file in [config.node, config.project.appending(path: "mac/server.ts")]
+        for file in [config.node, config.code.appending(path: "mac/server.ts")]
         where !FileManager.default.fileExists(atPath: file.path) {
-            throw Failure(errorDescription: "\(file.path) isn’t there anymore. If you moved the project or updated Node, run “pnpm mac” in the project again.")
+            throw Failure(errorDescription: "\(file.path) isn’t there anymore. If you updated Node, run “pnpm ship” in the project again.")
         }
         guard await !answers() else {
             throw Failure(errorDescription: "Another program is already using port \(config.port).")
@@ -68,8 +69,8 @@ final class Server {
 
         let process = Process()
         process.executableURL = config.node
-        process.arguments = ["--disable-warning=ExperimentalWarning", config.project.appending(path: "mac/server.ts").path]
-        process.currentDirectoryURL = config.project
+        process.arguments = ["--disable-warning=ExperimentalWarning", config.code.appending(path: "mac/server.ts").path]
+        process.currentDirectoryURL = config.code
         process.environment = ProcessInfo.processInfo.environment.merging(
             ["PORT": String(config.port), "DREY_DATA": config.data.path], uniquingKeysWith: { _, ours in ours })
         // Never written to. It closes when this app is gone, however that happened, and mac/server.ts waits for that.

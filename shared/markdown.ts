@@ -1,4 +1,4 @@
-import { titleOf } from './doc.ts';
+import { titleLine } from './doc.ts';
 import type { DocNode } from './types.ts';
 
 const MARK_ORDER = ['link', 'bold', 'italic', 'strike', 'underline'] as const;
@@ -74,7 +74,7 @@ const indent = (text: string, first: string, rest: string) =>
   text.split('\n').map((line, i) => (i === 0 ? first + line : line ? rest + line : line)).join('\n');
 
 function listItem(item: DocNode, marker: string): string {
-  const [head, ...tail] = item.content ?? [];
+  const [head, ...tail] = withoutToggles(item.content ?? []);
   const pad = ' '.repeat(marker.length);
   const prefix = item.type === 'taskItem' ? `[${item.attrs?.checked ? 'x' : ' '}] ` : '';
   let text = prefix + (head ? block(head) : '');
@@ -116,10 +116,27 @@ function block(node: DocNode): string {
 
 const listKind = (n?: DocNode) => (n?.type === 'taskList' ? 'bulletList' : /List$/.test(n?.type ?? '') ? n!.type : '');
 
+/** Markdown has no toggles, but apps that read it can fold headings and lists. So they become a heading with its text, or items of a list. */
+function withoutToggles(nodes: DocNode[]): DocNode[] {
+  const out: DocNode[] = [];
+  let items: DocNode[] | undefined;
+  for (const node of nodes) {
+    const content = node.content ?? [];
+    if (node.type !== 'toggle' || content[0]?.type === 'heading') {
+      out.push(...(node.type === 'toggle' ? withoutToggles(content) : [node]));
+      items = undefined;
+    } else {
+      if (!items) out.push({ type: 'bulletList', content: items = [] });
+      items.push({ type: 'listItem', content });
+    }
+  }
+  return out;
+}
+
 function blocks(nodes: DocNode[]): string {
   let out = '';
   let previous: DocNode | undefined;
-  for (const node of nodes) {
+  for (const node of withoutToggles(nodes)) {
     const text = block(node);
     if (!text) continue;
     // Two neighbouring lists of the same kind would otherwise be read back as one.
@@ -131,7 +148,7 @@ function blocks(nodes: DocNode[]): string {
 }
 
 export function docToMarkdown(doc: DocNode): string {
-  const title = titleOf(doc);
+  const title = inline(titleLine(doc)?.content).trim();
   const body = blocks((doc.content ?? []).filter((n) => n.type !== 'title'));
-  return [title && `# ${escapeText(title)}`, body].filter(Boolean).join('\n\n') + '\n';
+  return [title && `# ${title}`, body].filter(Boolean).join('\n\n') + '\n';
 }

@@ -1,6 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { buildExport } from '../shared/export.ts';
 import { seed } from './seed.ts';
@@ -44,8 +44,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     case 'POST cards': return send(store.createCard(body));
     case 'GET cards/:id': return send(store.card(itemId));
     case 'GET cards/:id/boards': return send(store.boardsWith(itemId));
+    case 'GET cards/:id/links': return send(store.linksTo(itemId));
     case 'PATCH cards/:id': return send(store.updateCard(itemId, body));
     case 'DELETE cards/:id': return send(store.deleteCard(itemId));
+    case 'GET links': return send(store.linkedCards());
     case 'GET boards': return send(store.boards());
     case 'POST boards': return send(store.createBoard(body));
     case 'GET boards/:id': return send(store.boardContents(itemId));
@@ -53,11 +55,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     case 'PUT boards/:id/layout': return send(store.saveLayout(itemId, body));
     case 'DELETE boards/:id': return send(store.deleteBoard(itemId));
     case 'GET trash': return send(store.trash());
+    case 'DELETE trash': return send(store.deleteForGood(body));
     case 'POST trash/:id/restore': return send(store.restore(body.kind, itemId));
     case 'GET backups': return send(store.backups());
     case 'POST backups': store.backupNow(); return send(store.backups());
     case 'GET export': {
-      const files = Object.entries(buildExport(store.exportData()));
+      const files = Object.entries(buildExport(store.exportData(), store.findTitle));
       const zip = zipSync(Object.fromEntries(files.map(([path, content]) => [path, strToU8(content)])));
       res.writeHead(200, {
         'Content-Type': 'application/zip',
@@ -74,14 +77,20 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json',
 };
 
-async function staticFile(res: ServerResponse, url: URL) {
-  const dist = join(root, 'dist');
-  const wanted = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
-  const file = wanted.startsWith(dist + sep) && extname(wanted) ? wanted : join(dist, 'index.html');
-  const content = await readFile(file).catch(() => { throw new HttpError(404, 'Not found'); });
+// Read once, when the server starts. A newer Mac app can be installed over this one while it's open,
+// and the page has to stay the one that belongs to this server.
+const dist = join(root, 'dist');
+const page = new Map(dev || !existsSync(dist) ? [] : readdirSync(dist, { recursive: true, encoding: 'utf8' })
+  .filter((file) => extname(file)).map((file) => [file, readFileSync(join(dist, file))]));
+
+function staticFile(res: ServerResponse, url: URL) {
+  const path = decodeURIComponent(url.pathname).slice(1);
+  const file = extname(path) ? path : 'index.html';
+  const content = page.get(file);
+  if (!content) throw new HttpError(404, 'Not found');
   res.writeHead(200, {
     'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
-    'Cache-Control': file.includes(`${sep}assets${sep}`) ? 'max-age=31536000, immutable' : 'no-cache',
+    'Cache-Control': file.startsWith('assets/') ? 'max-age=31536000, immutable' : 'no-cache',
     // The page may only talk to this server, so notes can't leave the computer.
     'Content-Security-Policy':
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -99,7 +108,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else if (vite) vite.middlewares(req, res);
-    else await staticFile(res, url);
+    else staticFile(res, url);
   } catch (error) {
     const status = error instanceof HttpError ? error.status : error instanceof URIError ? 400 : 500;
     if (status === 500) console.error(error);

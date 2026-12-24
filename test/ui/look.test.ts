@@ -1,0 +1,129 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { doc, expect, expectOnScreen, paragraph, test, text, type Drey } from './drey.ts';
+
+// Takes a picture of every main part of drey, light and dark, for someone to look at. No test can tell whether something looks good.
+// `pnpm look` puts them into test-results/pictures, and `pnpm look -g settings` only takes the ones whose name has “settings” in it.
+test.skip(({ browserName }) => browserName !== 'webkit', 'The Mac app shows its page with WebKit.');
+
+// The newest of the made-up cards has everything in it that a card or a board can have.
+const folder = join(import.meta.dirname, '../old-data');
+test.use({ database: join(folder, readdirSync(folder).filter((file) => file.endsWith('.db')).sort().at(-1)!) });
+
+/** Goes to the card with links in it, and shows it as large as it really is. */
+async function closer(drey: Drey) {
+  await drey.press('Meta+k');
+  await drey.type('Links to');
+  await drey.press('Enter');
+  await expect(drey.picker).toHaveCount(0);
+  await drey.still();
+  await drey.page.getByTitle('Back to 100%').click();
+  await drey.still();
+}
+async function write(drey: Drey) {
+  await closer(drey);
+  // At the start of the title, because there is a link in the middle.
+  await drey.card('Links to').locator('.card-title').dblclick({ position: { x: 3, y: 10 } });
+  await expect(drey.editor).toBeFocused();
+  await drey.press('Meta+ArrowDown');
+}
+
+const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
+  board: () => Promise.resolve(),
+  'board with nothing on it': async (drey) => {
+    await drey.button('Empty').first().click();
+    await expect(drey.page.locator('.board-hint')).toBeVisible();
+  },
+  'several things selected': async (drey) => {
+    await drey.card('Only a title').click();
+    await drey.card('Links to').click({ modifiers: ['Shift'], position: { x: 4, y: 4 } });
+    await expect(drey.page.locator('.node-bar')).toBeVisible();
+  },
+  'writing in a card': async (drey) => {
+    await write(drey);
+    await expectOnScreen(drey.page.locator('.format-bar'));
+  },
+  'link to a website': async (drey) => {
+    await write(drey);
+    await drey.button('Link to a website').click();
+    await expect(drey.page.getByLabel('Link address')).toBeFocused();
+  },
+  'link to a card': async (drey) => {
+    await write(drey);
+    await drey.type(' [[');
+    await expect(drey.picker.locator('li').first()).toBeVisible();
+  },
+  'finding a card': async (drey) => {
+    await drey.press('Meta+k');
+    await expect(drey.picker.locator('li').first()).toBeVisible();
+  },
+  'card at the side': async (drey) => {
+    await closer(drey);
+    await drey.button('Open at the side').click();
+    await expect(drey.side).toBeVisible();
+  },
+  'all cards': (drey) => drey.openGallery(),
+  'card in its window': async (drey) => {
+    await drey.openGallery();
+    await drey.tile('One of everything').click();
+    await expect(drey.editor).toBeFocused();
+    await expect(drey.linkedFrom).toHaveCount(1);
+  },
+  'toggles while reading': async (drey) => {
+    await drey.page.setViewportSize({ width: 1280, height: 1500 });
+    await drey.press('Meta+k');
+    await drey.type('One of everything');
+    await drey.press('Enter');
+    await expect(drey.picker).toHaveCount(0);
+    await drey.still();
+    await drey.page.getByTitle('Back to 100%').click();
+    await expect(drey.card('One of everything').locator('.toggle')).toHaveCount(4);
+  },
+  'toggles while writing': async (drey) => {
+    await drey.openGallery();
+    await drey.tile('One of everything').click();
+    await drey.editor.getByText('Small and folded').click();
+    await expect(drey.button('Toggle')).toHaveAttribute('aria-pressed', 'true');
+    await drey.editor.getByText('The end').scrollIntoViewIfNeeded();
+  },
+  trash: async (drey) => {
+    await drey.api('cards/long', 'DELETE');
+    await drey.api('cards/untitled', 'DELETE');
+    await drey.api('boards/second', 'DELETE');
+    await drey.make('long-title', doc([text('What spacing, testing and sleep have to do with each other, with forgetting, and with everything else there is to know')], paragraph(text('Short.'))));
+    await drey.api('cards/long-title', 'DELETE');
+    await drey.page.reload();
+    await drey.openTrash();
+    await expect(drey.page.locator('.trash li')).toHaveCount(6);
+  },
+  'trash in a small window': async (drey) => {
+    await drey.page.setViewportSize({ width: 700, height: 520 });
+    await drey.openTrash();
+  },
+  'trash with nothing in it': async (drey) => {
+    await drey.openTrash();
+    await drey.button('Empty trash').click();
+    await drey.button('Delete for good', drey.page.locator('dialog.confirm')).click();
+    await expect(drey.page.locator('.empty')).toBeVisible();
+  },
+  'deleting for good': async (drey) => {
+    await drey.openTrash();
+    await drey.button('Empty trash').click();
+    await expectOnScreen(drey.page.locator('dialog.confirm'));
+  },
+  settings: async (drey) => {
+    await drey.button('Settings').click();
+    await expect(drey.page.locator('dialog.settings li').first()).toBeVisible();
+  },
+};
+
+for (const [name, show] of Object.entries(pictures)) {
+  test(`a picture of ${name}`, async ({ drey, page }) => {
+    await page.goto(drey.url);
+    await expect(drey.cards).toHaveCount(6);
+    await drey.still();
+    await show(drey);
+    await drey.still();
+    await drey.picture(name);
+  });
+}

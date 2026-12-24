@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
+import { appOf, trialApp } from '../mac/app.ts';
+import { convert, save, type Backup } from '../server/heptabase.ts';
 import { seed } from '../server/seed.ts';
 import { Store } from '../server/store.ts';
-import { bodyText, isBlank } from '../shared/doc.ts';
+import { bodyText, isBlank, linkText, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import { buildExport } from '../shared/export.ts';
 import { freeSpot, spotInView } from '../shared/layout.ts';
 import { docToMarkdown } from '../shared/markdown.ts';
 import type { DocNode } from '../shared/types.ts';
+import { contents, plain } from './old-data/contents.ts';
 
 const folders: string[] = [];
 const open: Store[] = [];
@@ -29,6 +33,10 @@ function newStore() {
 const t = (text: string, ...marks: string[]): DocNode => ({ type: 'text', text, marks: marks.map((type) => ({ type })) });
 const p = (...content: (DocNode | string)[]): DocNode => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? t(c) : c)) });
 const doc = (title: string, ...content: DocNode[]): DocNode => ({ type: 'doc', content: [{ type: 'title', content: title ? [t(title)] : [] }, ...content] });
+const titled = (...content: (DocNode | string)[]): DocNode => ({ type: 'doc', content: [{ ...p(...content), type: 'title' }] });
+const link = (cardId: string, name: string | null = null, ...marks: string[]): DocNode =>
+  ({ type: 'cardLink', attrs: { cardId, name }, marks: marks.map((type) => ({ type })) });
+const finder = (docs: Record<string, DocNode>): FindTitle => (cardId) => docs[cardId] && titleLine(docs[cardId]);
 const md = (...content: DocNode[]) => docToMarkdown(doc('T', ...content)).replace(/^# T\n\n/, '').trimEnd();
 const place = (id: string, cardId: string, extra = {}) => ({ id, cardId, x: 0, y: 0, w: 280, h: 100, fit: true, color: 0, ...extra });
 const connect = (id: string, source: string, target: string) => ({ id, source, target, sourceSide: 'right', targetSide: 'left', label: 'why' });
@@ -60,10 +68,144 @@ test('markdown: lists, tasks, quotes and code', () => {
   assert.equal(md(p('a', { type: 'hardBreak' }, 'b')), 'a\\\nb');
 });
 
+test('markdown: toggles become what other apps can fold', () => {
+  const toggle = (...content: DocNode[]): DocNode => ({ type: 'toggle', attrs: { folded: true }, content });
+  const h = (level: number, text: string): DocNode => ({ type: 'heading', attrs: { level }, content: [t(text)] });
+  assert.equal(md(toggle(h(2, 'Dances'), p('They dance'), toggle(h(3, 'Round'), p('Near')))), '## Dances\n\nThey dance\n\n### Round\n\nNear');
+  assert.equal(md(p('a'), toggle(p('one'), p('inside'), toggle(p('deeper'))), toggle(p('two')), p('b')), 'a\n\n- one\n\n  inside\n  - deeper\n- two\n\nb');
+  assert.equal(md({ type: 'bulletList', content: [{ type: 'listItem', content: [p('item'), toggle(h(1, 'Large'), p('x'))] }] }), '- item\n\n  # Large\n\n  x');
+  assert.equal(bodyText(doc('T', toggle(p('one'), p('inside'))), () => undefined), 'one\ninside');
+});
+
+test('folding something keeps the date of the card', () => {
+  const { store } = newStore();
+  const folding = (folded: boolean, inside: string) => doc('T', { type: 'toggle', attrs: { folded }, content: [p('line'), p(inside)] });
+  store.createCard({ id: 'c1', doc: folding(false, 'a') }, { createdAt: 1, updatedAt: 1 });
+  const folded = store.updateCard('c1', { rev: 1, doc: folding(true, 'a') });
+  assert.deepEqual([folded.updatedAt, folded.rev, folded.doc], [1, 2, folding(true, 'a')]);
+  assert.ok(store.updateCard('c1', { rev: 2, doc: folding(true, 'b') }).updatedAt > 1);
+});
+
 test('body text and blank cards', () => {
-  assert.equal(bodyText(doc('T', p('a', t('b', 'bold')), p('c'))), 'ab\nc');
+  assert.equal(bodyText(doc('T', p('a', t('b', 'bold')), p('c')), () => undefined), 'ab\nc');
   assert.ok(isBlank(doc('', p())));
   assert.ok(!isBlank(doc('x')));
+  // A blank new card is deleted for good, so a link has to count as something written.
+  assert.ok(!isBlank(doc('', p(link('c1')))));
+  assert.ok(!isBlank(titled(link('c1'))));
+});
+
+test('a link shows its own name, or else the title of the card', () => {
+  const find = finder({ a: titled('Spacing') });
+  assert.equal(linkText(link('a'), find), 'Spacing');
+  assert.equal(linkText(link('a', 'my words'), find), 'my words');
+  assert.equal(linkText(link('missing'), find), 'Untitled');
+  assert.equal(linkText(link('missing', 'my words'), find), 'my words');
+  assert.equal(bodyText(doc('T', p('See ', link('a'), ' and ', link('a', 'this'))), find), 'See Spacing and this');
+});
+
+test('titles that link to each other show each title once', () => {
+  const show = (docs: Record<string, DocNode>) => Object.entries(docs).map(([id, d]) => titleOf(id, d, finder(docs)));
+  assert.deepEqual(show({ a: titled('Spacing or ', link('b')), b: titled('Cramming or ', link('a')) }), ['Spacing or Cramming or', 'Cramming or Spacing or']);
+  assert.deepEqual(show({ a: titled(link('b')), b: titled(link('a')) }), ['Untitled', 'Untitled']);
+  assert.deepEqual(show({ a: titled('Me and ', link('a')) }), ['Me and']);
+  // A name of its own always wins, even on a link that leads back.
+  assert.deepEqual(show({ a: titled('Spacing or ', link('b')), b: titled('Cramming or ', link('a', 'that')) }), ['Spacing or Cramming or that', 'Cramming or that']);
+  // Many cards that all link to all others still finish.
+  const ids = Array.from({ length: 30 }, (_, i) => `c${i}`);
+  assert.equal(show(Object.fromEntries(ids.map((id) => [id, titled(...ids.map((other) => link(other)))]))).length, 30);
+});
+
+test('renaming a card carries through to the cards that link to it', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Spacing') });
+  store.createCard({ id: 'c2', doc: titled('More on ', link('c1')) });
+  store.createCard({ id: 'c3', doc: doc('Third', p('See ', link('c2'))) });
+  store.createCard({ id: 'c4', doc: doc('Fourth', p('See ', link('c1', 'my words'))) });
+  const before = store.card('c3');
+  const ids = (q: string) => store.searchCards(q).map((c) => c.id).sort();
+  assert.deepEqual(ids('spacing'), ['c1', 'c2', 'c3']);
+  store.updateCard('c1', { rev: 1, doc: doc('Interleaving') });
+  assert.equal(store.card('c2').title, 'More on Interleaving');
+  assert.deepEqual(ids('interleaving'), ['c1', 'c2', 'c3']);
+  assert.deepEqual(ids('spacing'), []);
+  assert.deepEqual(ids('my words'), ['c4']);
+  // The writing in the linking card didn't change, so an open editor can still save it.
+  assert.equal(store.card('c3').rev, before.rev);
+  assert.equal(store.card('c3').updatedAt, before.updatedAt);
+});
+
+test('renaming ends when titles link in a circle', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'a', doc: titled('One ', link('b')) });
+  store.createCard({ id: 'b', doc: titled('Two ', link('a')) });
+  assert.deepEqual(['a', 'b'].map((c) => store.card(c).title), ['One Two', 'Two One']);
+  store.updateCard('a', { rev: 1, doc: titled('Three ', link('b')) });
+  assert.deepEqual(['a', 'b'].map((c) => store.card(c).title), ['Three Two', 'Two Three']);
+});
+
+test('linked from: only cards that are not in the trash, and never the card itself', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Target', p(link('c1'))) });
+  store.createCard({ id: 'c2', doc: doc('Linking', p('twice ', link('c1'), link('c1'))) });
+  store.createCard({ id: 'c3', doc: doc('Gone', p(link('c1'))) });
+  store.createCard({ id: 'c4', doc: doc('Only writes about "cardId":"c1"') });
+  store.deleteCard('c3');
+  assert.deepEqual(store.linksTo('c1'), [{ id: 'c2', title: 'Linking' }]);
+});
+
+test('a card with only a link goes to the trash, and links to it keep its title', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('Target') });
+  store.createCard({ id: 'c2', doc: doc('', p(link('c1'))) });
+  store.deleteCard('c2');
+  store.deleteCard('c1');
+  assert.deepEqual(store.trash().map((i) => i.id).sort(), ['c1', 'c2']);
+  assert.deepEqual(store.linkedCards(), [{ id: 'c1', title: doc('Target').content![0], inTrash: true }]);
+  store.restore('card', 'c1');
+  assert.equal(store.linkedCards()[0].inTrash, false);
+});
+
+test('deleting for good: only from the trash, with its places, and links to it keep their words', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'gone', doc: doc('Spacing') });
+  store.createCard({ id: 'c1', doc: titled('On ', link('gone')) });
+  store.createCard({ id: 'c2', doc: doc('Two', p('See ', link('gone'), ' and ', link('gone', 'this'), ' and ', link('c1'))) });
+  store.createCard({ id: 'c3', doc: doc('Three', p(link('c1'))) });
+  store.createBoard({ id: 'b1', name: 'B' });
+  store.saveLayout('b1', { rev: 1, placements: [place('p1', 'gone'), place('p2', 'c2'), place('p3', 'c3')], groups: [], connections: [connect('k', 'p1', 'p2'), connect('l', 'p2', 'p3')] });
+  const card = { kind: 'card', id: 'gone' };
+  assert.throws(() => store.deleteForGood({ items: [card] }), { status: 404 });
+  store.deleteCard('gone');
+  assert.throws(() => store.deleteForGood({ items: [{ kind: 'board', id: 'gone' }] }), { status: 404 });
+  assert.throws(() => store.deleteForGood({}), { status: 400 });
+  const before = store.card('c2');
+
+  assert.deepEqual(store.deleteForGood({ items: [card, { kind: 'card', id: 'c3' }] }).changed.sort(), ['c1', 'c2']);
+  assert.deepEqual(store.trash(), []);
+  assert.throws(() => store.restore('card', 'gone'), { status: 404 });
+  const after = store.card('c2');
+  assert.deepEqual(after.doc, doc('Two', p('See ', link('gone', 'Spacing'), ' and ', link('gone', 'this'), ' and ', link('c1'))));
+  assert.deepEqual([after.rev, after.updatedAt], [before.rev + 1, before.updatedAt]);
+  assert.equal(store.card('c1').title, 'On Spacing');
+  assert.deepEqual(store.searchCards('Spacing').map((c) => c.id).sort(), ['c1', 'c2', 'c3']);
+  assert.equal(store.card('c3').rev, 1);
+  const { placements, connections } = store.boardContents('b1');
+  assert.deepEqual([placements.map((x) => x.id), connections.map((x) => x.id)], [['p2', 'p3'], ['l']]);
+});
+
+test('deleting a board for good keeps its cards', () => {
+  const { store } = newStore();
+  seed(store);
+  const before = store.searchCards('').length;
+  store.deleteCard('sample-start');
+  store.deleteBoard('sample-board');
+  assert.deepEqual(store.trash().map((i) => [i.id, i.cards]).sort(), [['sample-board', 4], ['sample-start', 0]]);
+  assert.deepEqual(store.deleteForGood({ items: [{ kind: 'board', id: 'sample-board' }] }), { changed: [] });
+  assert.deepEqual(store.trash().map((i) => i.id), ['sample-start']);
+  assert.equal(store.searchCards('').length, before - 1);
+  store.restore('card', 'sample-start');
+  assert.deepEqual(store.boardsWith('sample-start'), []);
 });
 
 test('one card can sit on several boards, and edits show everywhere', () => {
@@ -108,6 +250,31 @@ test('data from the first version keeps its colours, and is backed up before it 
   const copy = new DatabaseSync(join(folder, 'backups', backup.name), { readOnly: true });
   assert.equal(copy.prepare('SELECT color FROM cards').get()!.color, 4);
   copy.close();
+});
+
+const oldData = readdirSync(join(import.meta.dirname, 'old-data')).filter((name) => name.endsWith('.db')).sort();
+for (const name of oldData) {
+  test(`everything in ${name} is still there`, () => {
+    const folder = mkdtempSync(join(tmpdir(), 'drey-test-'));
+    folders.push(folder);
+    copyFileSync(join(import.meta.dirname, 'old-data', name), join(folder, 'drey.db'));
+    const expected = JSON.parse(readFileSync(join(import.meta.dirname, 'old-data', name.replace(/db$/, 'json')), 'utf8'));
+    for (let again = 0; again < 2; again++) {
+      const store = new Store(folder);
+      assert.deepEqual(plain(contents(store)), expected);
+      store.close();
+    }
+  });
+}
+
+test('there is data from every way of storing it', () => {
+  const { folder } = newStore();
+  const version = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try { return db.prepare('PRAGMA user_version').get()!.user_version; } finally { db.close(); }
+  };
+  assert.equal(version(join(import.meta.dirname, 'old-data', oldData.at(-1)!)), version(join(folder, 'drey.db')),
+    'Data is stored in a new way. Keep some of it for later versions: node test/old-data/save.ts <date>-<what changed>');
 });
 
 test('the gallery gets full text only for the cards it shows', () => {
@@ -208,7 +375,7 @@ test('export: unique safe names and a canvas that points at real files', () => {
     rev: 1, placements: [place('p1', 'c1', { color: 5 }), place('p2', 'c2')], connections: [connect('k', 'p1', 'g')],
     groups: [{ id: 'g', title: 'Group', x: 0, y: 0, w: 500, h: 500, color: 1 }],
   });
-  const files = buildExport(store.exportData());
+  const files = buildExport(store.exportData(), store.findTitle);
   assert.ok(files['Cards/What why.md'] && files['Cards/what why 2.md'] && files['Cards/Untitled.md']);
   assert.ok(Object.keys(files).every((f) => Buffer.byteLength(f.split('/').at(-1)!) <= 255));
   const canvas = JSON.parse(files['Boards/My board.canvas']);
@@ -217,6 +384,20 @@ test('export: unique safe names and a canvas that points at real files', () => {
   assert.deepEqual(canvas.nodes.slice(1).map((n: any) => n.color), ['5', undefined]);
   assert.deepEqual(canvas.edges[0], { id: 'k', fromNode: 'p1', fromSide: 'right', toNode: 'g', toSide: 'left', label: 'why' });
   assert.equal(JSON.parse(files['drey.json']).cards.length, 4);
+});
+
+test('export: links lead to the other file, and stay as plain text when there is none', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'c1', doc: doc('100% sure (maybe)') });
+  store.createCard({ id: 'c2', doc: doc('Deleted') });
+  store.createCard({ id: 'c3', doc: { type: 'doc', content: [titled('On ', link('c1')).content![0],
+    p('See ', link('c1'), ', ', link('c1', 'my [words]', 'bold'), ' and ', link('c2'))] } });
+  store.deleteCard('c2');
+  const files = buildExport(store.exportData(), store.findTitle);
+  const target = '100%25%20sure%20(maybe).md';
+  assert.ok(files[`Cards/${decodeURIComponent(target)}`]);
+  assert.equal(files['Cards/On 100% sure (maybe).md'],
+    `# On [100% sure (maybe)](<${target}>)\n\nSee [100% sure (maybe)](<${target}>), [**my \\[words\\]**](<${target}>) and Deleted\n`);
 });
 
 test('a new card goes to the middle of the view, or to the closest free spot around it', () => {
@@ -255,4 +436,109 @@ test('backups: one a day, only after changes, old ones pruned, and they open', (
   const copy = new DatabaseSync(join(backups, newest), { readOnly: true });
   assert.equal(copy.prepare('SELECT title FROM cards').get()!.title, 'Precious 3');
   copy.close();
+});
+
+/** A made-up Heptabase backup: a book's card in a group, with a line to another card, which leads to a third one that isn't on the board. */
+function heptabase(): Backup {
+  const h = (type: string, content: any[] = [], attrs = {}) => ({ type, attrs, content });
+  const w = (text: string, type?: string, attrs = {}) => ({ type: 'text', text, ...(type && { marks: [{ type, attrs }] }) });
+  const line = (...content: any[]) => h('paragraph', content);
+  const head = (level: number, ...content: any[]) => h('heading', content, { level });
+  const bullet = (...content: any[]) => h('bullet_list_item', content);
+  const toggle = (...content: any[]) => h('toggle_list_item', content, { folded: true });
+  const card = (id: string, title: string, ...content: any[]) =>
+    ({ id, title, content: JSON.stringify(h('doc', content)), createdTime: '2022-03-04T05:06:07.000Z', lastEditedTime: '2023-03-04T05:06:07.000Z' });
+  const on = { whiteboardId: 'b', x: 0, y: 0, width: 300, height: 200, color: 'white', isAutoHeight: true };
+  const times = { createdTime: '2022-03-04T05:06:07.000Z', lastEditedTime: '2022-03-04T05:06:07.000Z' };
+  const highlight = h('embed', [], { objectType: 'highlightElement', objectId: 'h' });
+  return {
+    whiteBoardList: [{ id: 'b', name: 'Bees', isTrashed: false }, { id: 'old', name: 'Bees', isTrashed: true }],
+    cardList: [
+      card('book', 'All About Bees', head(1, w('All About Bees')), toggle(head(2, w('Dances')), line(w('They '), w('dance', 'strong')), highlight),
+        bullet(line(w('one')), bullet(line(w('deeper')))), bullet(line(w('two'))), toggle(line(w('folded')), line(w('inside'))), line()),
+      card('dance', 'The dance', head(1, w('The '), w('dance', 'em')), line(h('card', [], { cardId: 'flower' })), highlight,
+        line(w('my card', 'link', { href: 'https://app.heptabase.com/12-ab/card/book' }), w('red', 'color', { color: 'red' }), w('not', 'color', { color: null }))),
+      card('flower', 'Flowers', bullet(line(w('Flowers'))), bullet(line(w('are colourful')))),
+      card('other', 'Not needed', head(1, w('Not needed'))),
+    ],
+    cardInstances: [{ ...on, id: 'p1', cardId: 'book', color: 'blue' }, { ...on, id: 'p2', cardId: 'dance', x: 1000, isAutoHeight: false }],
+    textElements: [{ ...on, ...times, id: 'words', y: 900, content: JSON.stringify(h('doc', [line(w('Just words'))])) }],
+    highlightElementInstances: [],
+    highlightElements: [{ id: 'h', sourceId: 's', highlight: h('doc', [line(w('Bees waggle.'))]), note: h('doc', [line(w('Funny!'))]) }],
+    sources: [{ id: 's', title: 'All About Bees', subtitle: 'B. Keeper' }],
+    sections: [{ ...on, id: 'g', title: 'Books', x: -50, y: -50, width: 400, height: 300, color: 'orange' }],
+    connections: [{ id: 'l', whiteboardId: 'b', beginId: 'p2', endId: 'p1', beginPos: 'auto', endPos: 'auto', beginStyle: 'default', endStyle: 'none', description: JSON.stringify(h('doc', [line(w('has'))])) }],
+    whiteboardInstances: [], tagList: [{ id: 't', name: 'books' }], cardTagList: [{ cardId: 'book', tagId: 't' }], properties: [], objectPropertyRelations: [],
+  };
+}
+
+test('a board from Heptabase arrives with its cards and the ones they lead to', () => {
+  const { store } = newStore();
+  const imported = convert(heptabase(), 'Bees');
+  assert.equal(save(store, imported), 0);
+  const text = (id: string) => docToMarkdown(store.card(id).doc).trimEnd();
+  assert.equal(text('book'), '# All About Bees\n\n## Dances\n\nThey **dance**\n\n> Bees waggle.\n\nFunny!\n\n- one\n  - deeper\n- two\n\n<!-- -->\n\n- folded\n\n  inside');
+  const toggles = store.card('book').doc.content!.filter((n) => n.type === 'toggle');
+  assert.deepEqual(toggles.map((n) => [n.attrs, n.content!.map((c) => c.type)]),
+    [[{ folded: true }, ['heading', 'paragraph', 'blockquote', 'paragraph']], [{ folded: true }, ['paragraph', 'paragraph']]]);
+  const { content } = store.card('dance').doc;
+  const plainWord = (text: string) => ({ type: 'text', text });
+  assert.deepEqual(content![0].content, [plainWord('The '), plainWord('dance')]);
+  assert.deepEqual(content![1].content, [{ type: 'cardLink', attrs: { cardId: 'flower', name: null } }]);
+  assert.equal(bodyText({ type: 'doc', content: [content![0], content![2]] }, () => undefined).trim(), 'Bees waggle.\n— B. Keeper, All About Bees');
+  assert.deepEqual(content![4].content, [{ type: 'cardLink', attrs: { cardId: 'book', name: 'my card' } }, t('red', 'bold'), plainWord('not')]);
+  assert.equal(text('flower'), '# Flowers\n\n- are colourful');
+  assert.equal(store.card('words').title, '');
+  assert.throws(() => store.card('other'));
+  assert.equal(new Date(store.card('book').updatedAt).toISOString(), '2023-03-04T05:06:07.000Z');
+
+  const { placements, groups, connections } = store.boardContents('b');
+  assert.deepEqual(placements.map(({ id, cardId, x, w, fit, color }) => [id, cardId, x, w, fit, color]).sort(),
+    [['p1', 'book', 0, 300, true, 5], ['p2', 'dance', 1000, 300, false, 0], ['words', 'words', 0, 300, true, 0]]);
+  assert.deepEqual(groups.map((g) => [g.title, g.x, g.w, g.color]), [['Books', -50, 400, 2]]);
+  // Its arrow was at the start.
+  assert.deepEqual(connections.map((c) => [c.source, c.target, c.sourceSide, c.targetSide, c.label]), [['p1', 'p2', 'right', 'left', 'has']]);
+  assert.deepEqual(imported.leftOut, ['All About Bees: the tag “books”']);
+});
+
+test('bringing in from Heptabase never replaces anything, and stops at what it does not know', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'flower', doc: doc('My own flowers') });
+  const imported = convert(heptabase(), 'Bees');
+  assert.equal(save(store, imported), 1);
+  assert.equal(store.card('flower').title, 'My own flowers');
+  assert.throws(() => save(store, imported), /already in drey/);
+  store.deleteBoard('b');
+  assert.throws(() => save(store, imported), /already in drey/);
+
+  assert.throws(() => convert(heptabase(), 'Wasps'), /There are 0 boards/);
+  const strange = heptabase();
+  strange.cardList[2].content = strange.cardList[2].content.replaceAll('bullet_list_item', 'hologram');
+  assert.throws(() => convert(strange, 'Bees'), /“Flowers” has something .*hologram/);
+  assert.throws(() => convert({ ...heptabase(), mindMapInstances: [{ id: 'm', whiteboardId: 'b' }] }, 'Bees'), /“Bees” .*mindMapInstances/);
+});
+
+test('only main is the app with the real cards, and every branch and working tree has one of its own', () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'drey-test-')));
+  folders.push(folder);
+  const main = join(folder, 'drey');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x', '-c', 'commit.gpgsign=false', ...args], { cwd: main, stdio: 'pipe' });
+  execFileSync('git', ['init', '--initial-branch=main', main], { stdio: 'pipe' });
+  git('commit', '--allow-empty', '--message=Start');
+  git('worktree', 'add', '-b', 'worktree-folding', join(folder, 'folding'));
+  git('worktree', 'add', '--detach', join(folder, 'no-branch'));
+
+  const real = appOf(main);
+  assert.equal(real.name, 'Drey');
+  assert.equal(real.trial, undefined);
+  const trials = [trialApp(main), appOf(join(folder, 'folding')), appOf(join(folder, 'no-branch'))];
+  git('switch', '-c', 'some/other-idea');
+  trials.push(appOf(main));
+  assert.deepEqual(trials.map((app) => app.name), ['Drey main', 'Drey folding', 'Drey no-branch', 'Drey some-other-idea']);
+  for (const [what, all] of Object.entries({
+    path: [real, ...trials].map((app) => app.path), id: [real, ...trials].map((app) => app.id), data: [real, ...trials].map((app) => app.data),
+    log: trials.map((app) => app.trial?.log),
+  })) assert.equal(new Set(all).size, all.length, `each has its own ${what}`);
+  // 4417 and 4418 are drey's, and the tests use some above 4480.
+  for (const { trial } of trials) assert.ok(trial && trial.port >= 4500 && trial.port < 4900);
 });

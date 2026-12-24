@@ -1,10 +1,10 @@
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { bodyText, isBlank, titleOf } from '../shared/doc.ts';
+import { bodyText, isBlank, linkedIds, mapLinks, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import type { ExportData } from '../shared/export.ts';
 import type {
-  BackupInfo, Board, BoardContents, Card, CardSummary, Color, Connection, DocNode, Group, Layout, Placement, Side, TrashItem,
+  BackupInfo, Board, BoardContents, Card, CardSummary, Color, Connection, DocNode, Group, Layout, LinkedCard, Placement, Side, TrashItem,
 } from '../shared/types.ts';
 
 export class HttpError extends Error {
@@ -68,6 +68,8 @@ const str = (v: unknown, max = 2000) => (typeof v === 'string' && v.length <= ma
 const col = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 6 ? (v as Color) : bad('colour'));
 const side = (v: unknown) => (SIDES.has(v as string) ? (v as Side) : bad('side'));
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : bad('list'));
+/** What a card says, without what is folded in it. */
+const said = (doc: DocNode) => JSON.stringify(doc, (key, value) => (key === 'folded' ? undefined : value));
 const document = (v: unknown): DocNode => {
   const doc = v as DocNode;
   return doc?.type === 'doc' && doc.content?.[0]?.type === 'title' ? doc : bad('document');
@@ -166,18 +168,20 @@ export class Store {
     this.run('INSERT INTO cards_fts (card_id, title, body) VALUES (?, ?, ?)', card.id, card.title, card.body);
   }
 
-  createCard(input: any): Card {
+  /** `dates` is for cards that were first written somewhere else. */
+  createCard(input: any, dates?: { createdAt: number; updatedAt: number }): Card {
     const cardId = id(input?.id);
     const doc = document(input.doc);
-    const title = titleOf(doc);
-    const body = bodyText(doc);
     return this.write((now) => {
+      const title = titleOf(cardId, doc, this.findTitle);
+      const body = bodyText(doc, this.findTitle);
       if (this.get('SELECT 1 FROM cards WHERE id = ?', cardId)) throw new HttpError(409, 'Card already exists');
       this.run(
         'INSERT INTO cards (id, title, body, doc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        cardId, title, body, JSON.stringify(doc), now, now,
+        cardId, title, body, JSON.stringify(doc), dates?.createdAt ?? now, dates?.updatedAt ?? now,
       );
       this.index({ id: cardId, title, body });
+      this.renameLinks(cardId);
       return this.card(cardId);
     });
   }
@@ -187,14 +191,61 @@ export class Store {
       const current = this.card(cardId);
       if (input?.rev !== current.rev) throw new HttpError(409, 'Card was changed somewhere else');
       const doc = document(input.doc);
-      const title = titleOf(doc);
-      const body = bodyText(doc);
+      const title = titleOf(cardId, doc, this.findTitle);
+      const body = bodyText(doc, this.findTitle);
       this.run(
         'UPDATE cards SET title = ?, body = ?, doc = ?, rev = rev + 1, updated_at = ? WHERE id = ?',
-        title, body, JSON.stringify(doc), now, cardId,
+        title, body, JSON.stringify(doc),
+        // Folding something to read it isn't a change that brings the card to the top of the list.
+        said(doc) === said(current.doc) ? current.updatedAt : now, cardId,
       );
       this.index({ id: cardId, title, body });
+      if (title !== current.title) this.renameLinks(cardId);
       return this.card(cardId);
+    });
+  }
+
+  /* ---------- Links between cards ---------- */
+
+  /** Also finds cards in the trash, so a link to one keeps its title. */
+  readonly findTitle: FindTitle = (cardId) => {
+    const row = this.get('SELECT doc FROM cards WHERE id = ?', cardId);
+    return row && titleLine(JSON.parse(row.doc as string));
+  };
+
+  private linkingTo(cardId: string): Row[] {
+    return this.all('SELECT * FROM cards WHERE instr(doc, ?) > 0 ORDER BY updated_at DESC', `"cardId":"${cardId}"`)
+      // The search above is only a quick first pass over the saved text.
+      .filter((r) => linkedIds(JSON.parse(r.doc as string)).includes(cardId));
+  }
+
+  /** The title and searchable text of a card include the titles it links to, so they follow when one of those changes. */
+  private renameLinks(cardId: string) {
+    for (const row of this.linkingTo(cardId)) {
+      const linking = row.id as string;
+      const doc = JSON.parse(row.doc as string);
+      const title = titleOf(linking, doc, this.findTitle);
+      const body = bodyText(doc, this.findTitle);
+      if (title === row.title && body === row.body) continue;
+      this.run('UPDATE cards SET title = ?, body = ? WHERE id = ?', title, body, linking);
+      if (row.deleted_at === null) this.index({ id: linking, title, body });
+      // Ends even when titles link in a circle, because the second time around nothing changes.
+      if (title !== row.title) this.renameLinks(linking);
+    }
+  }
+
+  linksTo(cardId: string): Pick<Card, 'id' | 'title'>[] {
+    return this.linkingTo(cardId).filter((r) => r.deleted_at === null && r.id !== cardId)
+      .map((r) => ({ id: r.id as string, title: r.title as string }));
+  }
+
+  /** Every card that some card links to, so that any link can show its title. */
+  linkedCards(): LinkedCard[] {
+    const ids = new Set(this.all(`SELECT doc FROM cards WHERE instr(doc, '"cardLink"') > 0`).flatMap((r) => linkedIds(JSON.parse(r.doc as string))));
+    return [...ids].flatMap((cardId) => {
+      const row = this.get('SELECT doc, deleted_at FROM cards WHERE id = ?', cardId);
+      const title = row && titleLine(JSON.parse(row.doc as string));
+      return title ? [{ id: cardId, title, inTrash: row.deleted_at !== null }] : [];
     });
   }
 
@@ -231,7 +282,7 @@ export class Store {
       );
     }
     return rows.map((r, i) => ({
-      id: r.id as string, title: r.title as string, updatedAt: r.updated_at as number,
+      id: r.id as string, title: r.title as string, rev: r.rev as number, updatedAt: r.updated_at as number,
       snippet: snippet(r.body as string, terms),
       ...(i < withText ? { doc: JSON.parse(r.doc as string) } : {}),
     }));
@@ -353,10 +404,14 @@ export class Store {
 
   trash(): TrashItem[] {
     return this.all(
-      `SELECT 'card' AS kind, id, title, deleted_at FROM cards WHERE deleted_at IS NOT NULL
-       UNION ALL SELECT 'board', id, name, deleted_at FROM boards WHERE deleted_at IS NOT NULL
+      `SELECT 'card' AS kind, id, title, body, 0 AS cards, deleted_at FROM cards WHERE deleted_at IS NOT NULL
+       UNION ALL SELECT 'board', id, name, '',
+         (SELECT count(*) FROM placements p JOIN cards c ON c.id = p.card_id WHERE p.board_id = boards.id AND c.deleted_at IS NULL),
+         deleted_at FROM boards WHERE deleted_at IS NOT NULL
        ORDER BY deleted_at DESC`,
-    ).map((r) => ({ kind: r.kind, id: r.id, title: r.title, deletedAt: r.deleted_at }) as TrashItem);
+    ).map((r) => ({
+      kind: r.kind, id: r.id, title: r.title, deletedAt: r.deleted_at, snippet: snippet(r.body as string, []), cards: r.cards,
+    }) as TrashItem);
   }
 
   restore(kind: string, itemId: string) {
@@ -368,6 +423,40 @@ export class Store {
         const row = this.get('SELECT id, title, body FROM cards WHERE id = ?', itemId)!;
         this.index({ id: itemId, title: row.title as string, body: row.body as string });
       }
+    });
+  }
+
+  /** Deletes things that are in the trash for good. Returns the cards that changed with it, because they link to a deleted one. */
+  deleteForGood(input: any): { changed: string[] } {
+    const wanted = new Set(list(input?.items).map((i) => `${i?.kind} ${id(i?.id)}`));
+    return this.write(() => {
+      const items = this.trash().filter((i) => wanted.has(`${i.kind} ${i.id}`));
+      if (!items.length) throw new HttpError(404, 'Not in the trash');
+      const cards = items.filter((i) => i.kind === 'card').map((i) => i.id);
+      const changed = this.nameLinks(new Set(cards));
+      for (const cardId of cards) {
+        const places = 'SELECT id FROM placements WHERE card_id = ?1';
+        this.run(`DELETE FROM connections WHERE source IN (${places}) OR target IN (${places})`, cardId);
+        this.run('DELETE FROM cards WHERE id = ?', cardId);
+      }
+      for (const { kind, id: boardId } of items) if (kind === 'board') this.run('DELETE FROM boards WHERE id = ?', boardId);
+      return { changed };
+    });
+  }
+
+  /** Gives links to these cards the title they show as a name of their own, so the text around them still makes sense without the cards. */
+  private nameLinks(cards: Set<string>): string[] {
+    if (!cards.size) return [];
+    return this.all(`SELECT id, doc FROM cards WHERE instr(doc, '"cardLink"') > 0`).flatMap((row) => {
+      const cardId = row.id as string;
+      const doc = JSON.parse(row.doc as string);
+      if (cards.has(cardId) || !linkedIds(doc).some((linked) => cards.has(linked))) return [];
+      const named = JSON.stringify(mapLinks(cardId, doc, this.findTitle, (link, text) =>
+        (cards.has(String(link.attrs?.cardId)) && !link.attrs?.name ? { ...link, attrs: { ...link.attrs, name: text || null } } : link)));
+      if (named === row.doc) return [];
+      // It says the same as before, so its title, the search and its place in the list stay as they are.
+      this.run('UPDATE cards SET doc = ?, rev = rev + 1 WHERE id = ?', named, cardId);
+      return [cardId];
     });
   }
 

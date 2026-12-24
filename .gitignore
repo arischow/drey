@@ -4,3 +4,5 @@ data
 .DS_Store
 mac/build
 mac/.build
+test-results
+.claude/worktrees

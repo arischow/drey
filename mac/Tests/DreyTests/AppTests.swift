@@ -83,16 +83,18 @@ struct AppTests {
 
 @MainActor
 private func makeServer(port: Int) throws -> Server {
-    let project = URL(filePath: #filePath).appending(path: "../../../..").standardizedFileURL
+    // `pnpm ship` tests the code inside the app it built. Otherwise this is the project itself.
+    let code = ProcessInfo.processInfo.environment["DREY_CODE"].map { URL(filePath: $0) }
+        ?? URL(filePath: #filePath).appending(path: "../../../..").standardizedFileURL
     let folders = ProcessInfo.processInfo.environment["PATH", default: ""].split(separator: ":")
     let node = try #require(folders.map { URL(filePath: "\($0)/node") }.first { FileManager.default.isExecutableFile(atPath: $0.path) })
     let data = FileManager.default.temporaryDirectory.appending(path: "drey-test-\(UUID())")
     try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
-    return Server(.init(node: node, project: project, data: data, port: port, log: data.appending(path: "test.log")))
+    return Server(.init(node: node, code: code, data: data, port: port, log: data.appending(path: "test.log")))
 }
 
 @MainActor
-private func withPage(port: Int, _ work: (Page, Server) async throws -> Void) async throws {
+func withPage(port: Int, _ work: (Page, Server) async throws -> Void) async throws {
     let server = try makeServer(port: port)
     try await server.start()
     let page = Page(home: server.url, storage: .nonPersistent())
@@ -121,7 +123,7 @@ extension Page {
 }
 
 @MainActor
-private func wait(for condition: String, on page: Page) async throws {
+func wait(for condition: String, on page: Page) async throws {
     for _ in 0..<200 {
         if (try? await page.run("return !!(\(condition))")) as? Bool == true { return }
         try await Task.sleep(for: .milliseconds(50))

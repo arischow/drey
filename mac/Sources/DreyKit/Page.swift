@@ -7,7 +7,7 @@ import WebKit
 @MainActor
 @Observable
 final class Page: NSObject {
-    private(set) var title = "Drey"
+    private(set) var title = Bundle.appName
     @ObservationIgnored let webView: WKWebView
     @ObservationIgnored private let home: URL
     @ObservationIgnored private var titleObserver: NSKeyValueObservation?
@@ -26,8 +26,8 @@ final class Page: NSObject {
         titleObserver = webView.observe(\.title) { [weak self] webView, _ in
             MainActor.assumeIsolated {
                 guard let title = webView.title, !title.isEmpty else { return }
-                // The page writes “drey” in its title, but the app's title is “Drey”.
-                self?.title = title.replacing(/drey$/, with: "Drey")
+                // The page writes “drey” in its title, but the app's title is its name.
+                self?.title = title.replacing(/drey$/, with: Bundle.appName)
             }
         }
     }
