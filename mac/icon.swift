@@ -1,7 +1,11 @@
-// Draws the app icon: the squirrel from the page, on the page's green. Usage: swift icon.swift <folder.iconset>
+// Draws the app icon: the squirrel from the page, on the page's green, or on orange for the apps that `pnpm try` makes.
+// Usage: swift icon.swift <folder.iconset> [trial]
 import AppKit
 
 let folder = URL(filePath: CommandLine.arguments[1])
+let (dark, light) = CommandLine.arguments.last == "trial"
+    ? (NSColor(red: 0.76, green: 0.33, blue: 0.06, alpha: 1), NSColor(red: 0.98, green: 0.71, blue: 0.33, alpha: 1))
+    : (NSColor(red: 0.12, green: 0.44, blue: 0.36, alpha: 1), NSColor(red: 0.37, green: 0.76, blue: 0.65, alpha: 1))
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
 func draw(_ pixels: Int) -> Data {
@@ -13,8 +17,7 @@ func draw(_ pixels: Int) -> Data {
     let unit = CGFloat(pixels) / 1024
     let tile = NSRect(x: 100 * unit, y: 100 * unit, width: 824 * unit, height: 824 * unit)
     let shape = NSBezierPath(roundedRect: tile, xRadius: 185 * unit, yRadius: 185 * unit)
-    NSGradient(starting: NSColor(red: 0.12, green: 0.44, blue: 0.36, alpha: 1), ending: NSColor(red: 0.37, green: 0.76, blue: 0.65, alpha: 1))!
-        .draw(in: shape, angle: 90)
+    NSGradient(starting: dark, ending: light)!.draw(in: shape, angle: 90)
     let squirrel = NSAttributedString(string: "🐿️", attributes: [.font: NSFont.systemFont(ofSize: 560 * unit)])
     let size = squirrel.size()
     squirrel.draw(at: NSPoint(x: tile.midX - size.width / 2, y: tile.midY - size.height / 2))

@@ -5,3 +5,4 @@ data
 mac/build
 mac/.build
 test-results
+.claude/worktrees

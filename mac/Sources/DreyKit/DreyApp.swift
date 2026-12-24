@@ -7,7 +7,7 @@ public struct DreyApp: App {
     public init() {}
 
     public var body: some Scene {
-        Window("Drey", id: "main") {
+        Window(Bundle.appName, id: "main") {
             MainView(model: delegate.model)
                 .frame(minWidth: 640, minHeight: 420)
         }
@@ -121,12 +121,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+extension Bundle {
+    /// “Drey”, or something like “Drey folding-toggles” if `pnpm try` made it for a branch.
+    static var appName: String { main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Drey" }
+}
+
 extension Server.Config {
     static var fromBundle: Self {
         let environment = ProcessInfo.processInfo.environment
         func path(_ key: String) -> URL { URL(filePath: Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "/missing-\(key)") }
         let code = Bundle.main.bundleURL.appending(path: "Contents/Resources/app")
         var config = Self(node: path("DreyNode"), code: code, data: path("DreyData"))
+        // Only the apps that `pnpm try` makes have these, so that they can be open together with the installed one.
+        if let port = Bundle.main.object(forInfoDictionaryKey: "DreyPort") as? Int { config.port = port }
+        if let log = Bundle.main.object(forInfoDictionaryKey: "DreyLog") as? String { config.log = URL(filePath: log) }
         // For trying the app on other data: open --env DREY_DATA=/some/folder Drey.app
         if let data = environment["DREY_DATA"] { config.data = URL(filePath: data) }
         if let port = environment["PORT"].flatMap(Int.init) { config.port = port }

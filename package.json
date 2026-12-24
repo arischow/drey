@@ -11,11 +11,12 @@
     "start": "vite build --logLevel warn && node --disable-warning=ExperimentalWarning server/index.ts",
     "dev": "node --disable-warning=ExperimentalWarning server/index.ts --dev",
     "build": "vite build",
-    "mac": "sh mac/build.sh",
+    "mac": "node --disable-warning=ExperimentalWarning mac/app.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test test/unit.test.ts",
     "test:ui": "vite build --logLevel warn && playwright test",
     "look": "vite build --logLevel warn && playwright test look.test.ts --project webkit",
+    "try": "node --disable-warning=ExperimentalWarning mac/try.ts",
     "ship": "node --disable-warning=ExperimentalWarning mac/ship.ts"
   },
   "dependencies": {

@@ -73,8 +73,21 @@ pnpm typecheck
 pnpm test       # the parts without a page
 pnpm test:ui    # the page, used the way a person would, in WebKit and Chrome
 pnpm look       # takes pictures of the page, light and dark, for you to look at
-pnpm ship       # all checks, then builds the Mac app and puts it into /Applications
+pnpm try        # builds the Mac app from this branch and opens it, next to the installed one
+pnpm ship       # builds the Mac app and runs all checks. On main, it also puts it into /Applications
 ```
+
+### Working on several things at once
+
+Only `main`, in this folder, becomes the app in `/Applications`. On any other branch, `pnpm try` makes an app with the name of the branch, such as “Drey folding-toggles”, and an orange icon. It starts with the sample board, never with your cards, and keeps what you write in it for the next time. As many of these can be open together as you like.
+
+To work on something without touching what's in this folder, give it a [working tree](https://git-scm.com/docs/git-worktree) of its own. It starts from the last commit here, so commit first.
+
+```sh
+claude --worktree folding-toggles
+```
+
+Then `/try` in Claude Code, or `pnpm try` in that folder, opens its app. When it's good, merge the branch into `main` here and run `pnpm ship`. Removing the working tree also removes its app and the cards in it, so quit the app first.
 
 The page tests need Google Chrome, and WebKit from `pnpm exec playwright install webkit`. Each test has its own server and data, so your cards are safe. When one fails, `test-results/tests` has a screenshot and a recording of it.
 
@@ -82,10 +95,10 @@ The page tests need Google Chrome, and WebKit from `pnpm exec playwright install
 
 `test/old-data` has made-up cards in databases saved by earlier versions, and the tests check that nothing in them gets lost. When the way cards are stored changes, or there is something new to put into them, add a database: `node test/old-data/save.ts 2027-01-31-with-pictures`. Never change the ones that are there.
 
-`pnpm ship` installs nothing unless everything passes, and does nothing if the installed app is up to date. Claude Code runs it whenever it finishes a change (`.claude/settings.json`). See [`mac/README.md`](mac/README.md) for more about the app.
+`pnpm ship` installs nothing unless everything passes, and does nothing if it has already checked or installed the same code. Runs in several working trees wait for each other. Claude Code runs it whenever it finishes a change (`.claude/settings.json`). See [`mac/README.md`](mac/README.md) for more about the app.
 
 - `server/`: the database (`store.ts`) and a small HTTP API that only this computer can reach
 - `shared/`: types, Markdown and export, used by both sides
 - `src/`: the React app. `store.ts` holds its state and saving
 - `test/ui/`: the page tests. `drey.ts` has what they share
-- `mac/`: the Mac app, and `ship.ts`, which checks and installs it
+- `mac/`: the Mac app, `try.ts`, which opens the one of a branch, and `ship.ts`, which checks and installs it

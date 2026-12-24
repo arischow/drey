@@ -10,13 +10,31 @@ Needs macOS 14.5 or newer, and Xcode.
 pnpm ship
 ```
 
-This runs all checks, makes `mac/build/Drey.app` and copies it into `/Applications`. If Drey is open, it stays open, and you get the new version the next time you open it. `pnpm mac` only makes the app, without checking or installing it.
+On `main`, this runs all checks, makes `mac/build/Drey.app` and copies it into `/Applications`. If Drey is open, it stays open, and you get the new version the next time you open it. `pnpm mac` only makes the app, without checking or installing it.
 
 The app has its own copy of the code, so changes here don't reach it until you ship them. It still uses the Node you built it with, so run `pnpm ship` again after updating Node.
 
 A new app uses the same `data` folder as `pnpm start`. After that, `pnpm ship` keeps whichever folder the installed app has. To change it, run `DREY_DATA=/some/folder pnpm ship`.
 
-In a separate Git working tree, `pnpm ship` runs the checks but installs nothing.
+## Try a branch
+
+```sh
+pnpm try
+```
+
+This makes an app from what's in the folder right now, and opens it. It checks nothing, so it's quick. If that app is already open, it saves and quits first. The app is separate from the installed one in every way:
+
+| | Installed | From `pnpm try` |
+| --- | --- | --- |
+| Name and icon | Drey, green | Drey and the branch, orange |
+| Place | `/Applications` | `mac/build/try/<branch>` |
+| Cards | your `data` folder | `data` next to the app, with the sample board at first |
+| Port | 4418 | one from 4500 to 4899, always the same for each branch and folder |
+| Log | `~/Library/Logs/drey.log` | `drey.log` next to the app |
+
+To start over with new cards, quit the app and delete that `data` folder. `DREY_DATA=/some/folder pnpm try` uses the cards in another folder until you quit. It refuses the folder with your real ones, so make a copy of that first.
+
+On a branch, and in a separate Git working tree, `pnpm ship` checks this app and installs nothing.
 
 ## How it works
 
@@ -28,12 +46,14 @@ In a separate Git working tree, `pnpm ship` runs the checks but installs nothing
 | `Sources/Drey/main.swift` | Only starts the app. The rest is in DreyKit so that the tests can reach it |
 | `server.ts` | Runs the normal server, and stops it if the app disappears |
 | `build.sh`, `Info.plist`, `icon.swift` | Put the app together |
-| `ship.ts` | Checks everything, then builds and installs the app |
+| `app.ts` | Knows which app belongs to which branch and folder, and has it built |
+| `try.ts` | Opens the app of a branch |
+| `ship.ts` | Builds the app, checks everything, and installs it if it's `main` |
 | `check.ts`, `check/` | Use the finished app the way a person would |
 
-The app uses port 4418, so it can't be mistaken for `pnpm start` on 4417. The page keeps a few settings in the browser, and those are separate for each port.
+The installed app uses port 4418, so it can't be mistaken for `pnpm start` on 4417. The page keeps a few settings in the browser, and those are separate for each port.
 
-Help > Show Server Log opens `~/Library/Logs/drey.log`, which has whatever the server printed since the app opened.
+Help > Show Server Log opens the app's log, which has whatever the server printed since the app opened.
 
 ## Test
 
@@ -47,6 +67,6 @@ The tests start real servers on ports 4480 to 4486 and 4491 to 4496, with tempor
 node mac/check.ts
 ```
 
-This uses the finished app in `mac/build`, on port 4497 with temporary data. It checks that the page appears in the window, tries the menus, quits with ⌘Q in the middle of writing, and checks that the words are there after opening the app again. It also makes the app crash, and quits it from the Dock. Each time, the server has to stop as well.
+This uses the finished app, the one that `pnpm ship` or `pnpm mac` built, on port 4497 with temporary data. It checks that the page appears in the window, tries the menus, quits with ⌘Q in the middle of writing, and checks that the words are there after opening the app again. It also makes the app crash, and quits it from the Dock. Each time, the server has to stop as well.
 
 You won't see any of it, because the window stays behind the desktop picture. `mac/build/window.png` shows what was in it. The check uses a copy of the app with its own identity, `local.drey.check`, so the settings of your own app stay as they are.

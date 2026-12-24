@@ -59,7 +59,8 @@ struct OpenApp {
     }
 
     func firstTime(picture: String?) async throws {
-        _ = try await waitFor("the board’s name in the title of the window") { window.title == "How learning sticks – Drey" ? true : nil }
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "nothing"
+        _ = try await waitFor("the board’s name in the title of the window") { window.title == "How learning sticks – \(name)" ? true : nil }
         try expect(NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.count == 1, "There is more than one window.")
         try expect(window.firstResponder === web, "Keys don’t go to the page until you click on it.")
         let room = window.contentLayoutRect.size

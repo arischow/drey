@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
+import { appOf, trialApp } from '../mac/app.ts';
 import { convert, save, type Backup } from '../server/heptabase.ts';
 import { seed } from '../server/seed.ts';
 import { Store } from '../server/store.ts';
@@ -451,4 +453,29 @@ test('bringing in from Heptabase never replaces anything, and stops at what it d
   strange.cardList[2].content = strange.cardList[2].content.replaceAll('bullet_list_item', 'hologram');
   assert.throws(() => convert(strange, 'Bees'), /“Flowers” has something .*hologram/);
   assert.throws(() => convert({ ...heptabase(), mindMapInstances: [{ id: 'm', whiteboardId: 'b' }] }, 'Bees'), /“Bees” .*mindMapInstances/);
+});
+
+test('only main is the app with the real cards, and every branch and working tree has one of its own', () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'drey-test-')));
+  folders.push(folder);
+  const main = join(folder, 'drey');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x', '-c', 'commit.gpgsign=false', ...args], { cwd: main, stdio: 'pipe' });
+  execFileSync('git', ['init', '--initial-branch=main', main], { stdio: 'pipe' });
+  git('commit', '--allow-empty', '--message=Start');
+  git('worktree', 'add', '-b', 'worktree-folding', join(folder, 'folding'));
+  git('worktree', 'add', '--detach', join(folder, 'no-branch'));
+
+  const real = appOf(main);
+  assert.equal(real.name, 'Drey');
+  assert.equal(real.trial, undefined);
+  const trials = [trialApp(main), appOf(join(folder, 'folding')), appOf(join(folder, 'no-branch'))];
+  git('switch', '-c', 'some/other-idea');
+  trials.push(appOf(main));
+  assert.deepEqual(trials.map((app) => app.name), ['Drey main', 'Drey folding', 'Drey no-branch', 'Drey some-other-idea']);
+  for (const [what, all] of Object.entries({
+    path: [real, ...trials].map((app) => app.path), id: [real, ...trials].map((app) => app.id), data: [real, ...trials].map((app) => app.data),
+    log: trials.map((app) => app.trial?.log),
+  })) assert.equal(new Set(all).size, all.length, `each has its own ${what}`);
+  // 4417 and 4418 are drey's, and the tests use some above 4480.
+  for (const { trial } of trials) assert.ok(trial && trial.port >= 4500 && trial.port < 4900);
 });

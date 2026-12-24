@@ -1,6 +1,6 @@
 // Uses the finished app: opens it, works with it, quits it, lets it crash, and opens it again. `pnpm ship` does this before it installs anything.
 //
-//   node mac/check.ts [the app, or else mac/build/Drey.app]
+//   node mac/check.ts     after building it with `pnpm mac`
 //
 // It's a copy that stays invisible, with its own data, log and port. It also has a name of its own for macOS, which keeps the settings
 // and the browser's data of an app by that name. So the one you may have open doesn't notice, and the copy always starts like on a new Mac.
@@ -10,14 +10,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { appOf } from './app.ts';
 
 const here = import.meta.dirname;
-const finished = resolve(process.argv[2] ?? join(here, 'build/Drey.app'));
+const finished = appOf(resolve(here, '..')).path;
 const app = join(here, 'build/check/Drey.app');
 const program = `${app}/Contents/MacOS/Drey`;
 const port = 4497;
 const home = await mkdtemp(join(tmpdir(), 'drey-app-'));
-mkdirSync(join(home, 'Library/Logs'), { recursive: true });
 
 class Problem extends Error {}
 
@@ -39,7 +39,11 @@ async function makeCopy() {
   await rm(dirname(app), { recursive: true, force: true });
   mkdirSync(dirname(app), { recursive: true });
   run('cp', '-Rc', finished, app);
-  run('plutil', '-replace', 'CFBundleIdentifier', '-string', 'local.drey.check', join(app, 'Contents/Info.plist'));
+  const set = (key: string, type: string, value: string) => run('plutil', '-replace', key, type, value, join(app, 'Contents/Info.plist'));
+  set('CFBundleIdentifier', '-string', 'local.drey.check');
+  set('DreyData', '-string', join(home, 'data'));
+  set('DreyPort', '-integer', String(port));
+  set('DreyLog', '-string', join(home, 'drey.log'));
   execFileSync('codesign', ['--force', '--sign', '-', app], { stdio: 'pipe' });
 }
 
@@ -76,7 +80,7 @@ async function open(part: string) {
   const answer = join(home, `${part}-${Date.now()}.txt`);
   const environment = {
     DYLD_INSERT_LIBRARIES: helper, DREY_CHECK: part, DREY_CHECK_ANSWER: answer, DREY_CHECK_PICTURE: join(here, 'build/window.png'),
-    DREY_DATA: join(home, 'data'), PORT: String(port), CFFIXED_USER_HOME: home,
+    CFFIXED_USER_HOME: home,
   };
   execFileSync('open', ['-n', '-g', '-j', ...Object.entries(environment).flatMap(([name, value]) => ['--env', `${name}=${value}`]), app]);
   await until('The app was opened, but didn’t finish what it was asked to do', () => existsSync(answer), 60);
@@ -116,7 +120,7 @@ try {
   await gone('Quit in the Dock');
 } catch (error) {
   if (!(error instanceof Problem)) throw error;
-  const log = await readFile(join(home, 'Library/Logs/drey.log'), 'utf8').catch(() => 'There is none.');
+  const log = await readFile(join(home, 'drey.log'), 'utf8').catch(() => 'There is none.');
   console.error(`${error.message}\n\nThe server’s log:\n${log}`);
   process.exitCode = 1;
 } finally {
