@@ -208,7 +208,7 @@ main { position: relative; flex: 1; min-width: 0; }
 .card-text .card-link:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .card-text .card-link[data-gone] { background: color-mix(in srgb, var(--muted) 16%, transparent); color: var(--muted); }
 .card-text .card-link.ProseMirror-selectednode { outline: 2px solid var(--accent); }
-.card-text hr { border: 0; border-top: 1px solid var(--edge); }
+.card-text hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); }
 .card-text .is-empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); opacity: .75; pointer-events: none; }
 .card-text.editing { cursor: text; }
 

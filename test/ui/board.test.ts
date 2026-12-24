@@ -153,6 +153,41 @@ test('several cards can be coloured, grouped and taken off the board together', 
   await expect(drey.cards).toHaveCount(5);
 });
 
+test('a dividing line can be seen on a card of any colour, light and dark', async ({ drey, page }) => {
+  await drey.open();
+  await drey.write(drey.card('Forgetting curve'));
+  await drey.press('Enter');
+  await drey.type('---below');
+  await drey.press('Escape');
+  const line = drey.card('Forgetting curve').locator('hr');
+  await expect(line).toHaveCount(1);
+  await drey.card('Forgetting curve').locator('.card-title').click();
+  const colors = page.locator('.node-bar .color-dot');
+  await expect(colors).toHaveCount(7);
+
+  const contrasts: Record<string, number> = {};
+  for (const color of await colors.all()) {
+    await color.click();
+    await expect(drey.card('Forgetting curve').locator('.card')).toHaveAttribute('data-color', (await color.getAttribute('data-color'))!);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      contrasts[`${await color.getAttribute('title')}, ${colorScheme}`] = await line.evaluate((hr) => {
+        const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+        // How bright a colour looks when it's painted over what is already there.
+        const paint = (color: string) => {
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((c) => (c <= 10 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+        };
+        const [card, line] = [paint(getComputedStyle(hr.closest('.card')!).backgroundColor), paint(getComputedStyle(hr).borderTopColor)];
+        return Math.max(card, line) / Math.min(card, line);
+      });
+    }
+  }
+  expect(Object.entries(contrasts).filter(([, contrast]) => contrast < 1.4)).toEqual([]);
+});
+
 test('boards can be made, renamed, deleted and brought back', async ({ drey, page }) => {
   await drey.open();
   await drey.button('New board').click();

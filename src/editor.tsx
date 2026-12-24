@@ -10,6 +10,7 @@ import type { DocNode } from '../shared/types.ts';
 import { CardLink, cursorAfter, nameLink, searchForLink, selectedLink, typeBracket } from './cardLink.ts';
 import { Icon, IconButton, type IconName } from './icons.tsx';
 import { composing } from './keys.ts';
+import { Paste } from './paste.ts';
 import { findTitle, followLink, isGone, linkLabel, stopEditing, toggleTask, updateDoc, useStore } from './store.ts';
 
 /** Every card is a title followed by any blocks, so the first line is always its name. */
@@ -110,7 +111,7 @@ const held = (e: MouseEvent) => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
 
 export function CardEditor({ cardId, toolbar }: { cardId: string; toolbar: (bar: ReactNode) => ReactNode }) {
   const epoch = useStore((s) => s.epochs[cardId] ?? 0);
-  const withLinks = useMemo(() => [...extensions, CardLink.configure({ cardId })], [cardId]);
+  const withLinks = useMemo(() => [...extensions, CardLink.configure({ cardId }), Paste], [cardId]);
   const editor = useEditor({
     extensions: withLinks,
     content: useStore.getState().cards[cardId]?.doc,
