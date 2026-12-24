@@ -25,10 +25,8 @@ export interface MacApp {
   trial?: { port: number; log: string };
 }
 
-const git = (folder: string, ...args: string[]) => execFileSync('git', args, { cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-/** The working tree that a folder is in. */
-export const treeOf = (folder: string) => git(folder, 'rev-parse', '--show-toplevel');
-/** The one that all others belong to. */
+export const git = (folder: string, ...args: string[]) => execFileSync('git', args, { cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+/** The working tree that all others belong to. */
 export const mainTreeOf = (project: string) => dirname(resolve(project, git(project, 'rev-parse', '--git-common-dir')));
 const branchOf = (project: string) => git(project, 'branch', '--show-current');
 
@@ -64,7 +62,7 @@ export const appOf = (project: string): MacApp =>
   (project === mainTreeOf(project) && branchOf(project) === 'main' ? realApp(project) : trialApp(project));
 
 /** Everything that the app or its checks are made from. */
-const SOURCES = ['src', 'server', 'shared', 'test', 'mac', 'index.html', 'package.json', 'pnpm-lock.yaml', 'tsconfig.json', '*.config.ts', ':(exclude)*.md'];
+export const SOURCES = ['src', 'server', 'shared', 'test', 'mac', 'index.html', 'package.json', 'pnpm-lock.yaml', 'tsconfig.json', '*.config.ts', ':(exclude)*.md'];
 
 /** Changes whenever something in the sources does. The app remembers the one it was built from. */
 export function fingerprint(project: string, app: MacApp) {
@@ -103,18 +101,14 @@ async function quietly(project: string, command: string, args: string[], env: No
   if (code !== 0) throw new Error(`“${[command, ...args].join(' ')}” failed.\n\n${stripVTControlCharacters(output).trim()}`);
 }
 
-/** A new working tree doesn't have the packages yet. */
-export async function installPackages(project: string) {
-  if (!existsSync(join(project, 'node_modules/.bin/playwright'))) await quietly(project, 'pnpm', ['install', '--frozen-lockfile']);
-}
-
 /** Builds the app, unless the one that's there is the same and that's good enough. */
 export async function build(project: string, app: MacApp, { always = false } = {}) {
   const lock = await takeTurns(join(project, 'mac/build/build.lock'));
   try {
     const now = fingerprint(project, app);
     if (!always && plist(app.path, 'DreyFingerprint') === now) return;
-    await installPackages(project);
+    // A new working tree has no packages yet, and after pulling there may be newer ones. If nothing changed, this takes no time.
+    await quietly(project, 'pnpm', ['install', '--frozen-lockfile']);
     await quietly(project, 'sh', ['mac/build.sh'], {
       DREY_APP: app.path, DREY_NAME: app.name, DREY_ID: app.id, DREY_DATA: app.data, DREY_FINGERPRINT: now,
       DREY_PORT: String(app.trial?.port ?? ''), DREY_LOG: app.trial?.log ?? '', DREY_ICON: app.trial ? 'trial' : 'Drey',

@@ -18,7 +18,8 @@ export default defineConfig({
   forbidOnly: true,
   timeout: 20_000,
   expect: { timeout: 5_000 },
-  reporter: 'line',
+  // On GitHub, every test gets a line in the log, and those that fail are shown next to the code.
+  reporter: process.env.CI ? [['list'], ['github']] : 'line',
   use: { screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   projects: [
     // What the Mac app uses to show the page.

@@ -83,9 +83,7 @@ struct AppTests {
 
 @MainActor
 private func makeServer(port: Int) throws -> Server {
-    // `pnpm ship` tests the code inside the app it built. Otherwise this is the project itself.
-    let code = ProcessInfo.processInfo.environment["DREY_CODE"].map { URL(filePath: $0) }
-        ?? URL(filePath: #filePath).appending(path: "../../../..").standardizedFileURL
+    let code = URL(filePath: #filePath).appending(path: "../../../..").standardizedFileURL
     let folders = ProcessInfo.processInfo.environment["PATH", default: ""].split(separator: ":")
     let node = try #require(folders.map { URL(filePath: "\($0)/node") }.first { FileManager.default.isExecutableFile(atPath: $0.path) })
     let data = FileManager.default.temporaryDirectory.appending(path: "drey-test-\(UUID())")

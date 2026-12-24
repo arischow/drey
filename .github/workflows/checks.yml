@@ -1,0 +1,85 @@
+# Checks every pull request and everything that gets to main. `pnpm ship` only installs a version that passed here (mac/ship.ts).
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes the run before it pointless. On main, every commit gets its own answer.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Code and Mac app
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+      - &pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - &packages
+        run: pnpm install --frozen-lockfile
+
+      # If one of these fails, the others are still worth knowing about.
+      - name: Types
+        run: pnpm typecheck
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: pnpm test
+      - name: Build the app
+        id: build
+        if: ${{ !cancelled() }}
+        run: pnpm mac
+      - name: Mac app tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: swift test --package-path mac
+      - name: Use the finished app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node mac/check.ts
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: window
+          path: mac/build/window.png
+          if-no-files-found: ignore
+
+  page:
+    name: Page in ${{ matrix.browser }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chrome]
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *packages
+      # Chrome is already there.
+      - run: pnpm exec playwright install webkit
+        if: matrix.browser == 'webkit'
+      - run: pnpm test:ui --project ${{ matrix.browser }}
+
+      # Screenshots and recordings of what failed.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: page-${{ matrix.browser }}
+          path: test-results/tests
+          if-no-files-found: ignore
