@@ -15,10 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  app:
-    name: Code and Mac app
-    runs-on: macos-26
-    timeout-minutes: 20
+  # Needs no Mac, and those can take a while to get. So this says early if something simple is wrong.
+  code:
+    name: Types and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - &checkout
         uses: actions/checkout@v7
@@ -33,20 +34,26 @@ jobs:
           cache: pnpm
       - &packages
         run: pnpm install --frozen-lockfile
-
-      # If one of these fails, the others are still worth knowing about.
-      - name: Types
-        run: pnpm typecheck
-      - name: Unit tests
+      - run: pnpm typecheck
+      # If the types are wrong, this is still worth knowing about.
+      - run: pnpm test
         if: ${{ !cancelled() }}
-        run: pnpm test
+
+  app:
+    name: Mac app
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *packages
       - name: Build the app
         id: build
-        if: ${{ !cancelled() }}
         run: pnpm mac
       - name: Mac app tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: swift test --package-path mac
+      # This is still worth knowing about if a test failed. Without an app, there is nothing to use.
       - name: Use the finished app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node mac/check.ts
