@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,6 +11,7 @@ import { buildExport } from '../shared/export.ts';
 import { freeSpot, spotInView } from '../shared/layout.ts';
 import { docToMarkdown } from '../shared/markdown.ts';
 import type { DocNode } from '../shared/types.ts';
+import { contents, plain } from './old-data/contents.ts';
 
 const folders: string[] = [];
 const open: Store[] = [];
@@ -186,6 +187,31 @@ test('data from the first version keeps its colours, and is backed up before it 
   const copy = new DatabaseSync(join(folder, 'backups', backup.name), { readOnly: true });
   assert.equal(copy.prepare('SELECT color FROM cards').get()!.color, 4);
   copy.close();
+});
+
+const oldData = readdirSync(join(import.meta.dirname, 'old-data')).filter((name) => name.endsWith('.db')).sort();
+for (const name of oldData) {
+  test(`everything in ${name} is still there`, () => {
+    const folder = mkdtempSync(join(tmpdir(), 'drey-test-'));
+    folders.push(folder);
+    copyFileSync(join(import.meta.dirname, 'old-data', name), join(folder, 'drey.db'));
+    const expected = JSON.parse(readFileSync(join(import.meta.dirname, 'old-data', name.replace(/db$/, 'json')), 'utf8'));
+    for (let again = 0; again < 2; again++) {
+      const store = new Store(folder);
+      assert.deepEqual(plain(contents(store)), expected);
+      store.close();
+    }
+  });
+}
+
+test('there is data from every way of storing it', () => {
+  const { folder } = newStore();
+  const version = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try { return db.prepare('PRAGMA user_version').get()!.user_version; } finally { db.close(); }
+  };
+  assert.equal(version(join(import.meta.dirname, 'old-data', oldData.at(-1)!)), version(join(folder, 'drey.db')),
+    'Data is stored in a new way. Keep some of it for later versions: node test/old-data/save.ts <date>-<what changed>');
 });
 
 test('the gallery gets full text only for the cards it shows', () => {

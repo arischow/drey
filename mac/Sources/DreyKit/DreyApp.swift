@@ -125,7 +125,8 @@ extension Server.Config {
     static var fromBundle: Self {
         let environment = ProcessInfo.processInfo.environment
         func path(_ key: String) -> URL { URL(filePath: Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "/missing-\(key)") }
-        var config = Self(node: path("DreyNode"), project: path("DreyProject"), data: path("DreyData"))
+        let code = Bundle.main.bundleURL.appending(path: "Contents/Resources/app")
+        var config = Self(node: path("DreyNode"), code: code, data: path("DreyData"))
         // For trying the app on other data: open --env DREY_DATA=/some/folder Drey.app
         if let data = environment["DREY_DATA"] { config.data = URL(filePath: data) }
         if let port = environment["PORT"].flatMap(Int.init) { config.port = port }
