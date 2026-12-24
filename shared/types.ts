@@ -23,6 +23,8 @@ export interface CardSummary {
   id: string;
   title: string;
   snippet: string;
+  /** Goes up with every change to the text. */
+  rev: number;
   /** The full text, only sent to the gallery. */
   doc?: DocNode;
   updatedAt: number;
@@ -92,6 +94,10 @@ export interface TrashItem {
   id: string;
   title: string;
   deletedAt: number;
+  /** The start of a card's text. Empty for a board. */
+  snippet: string;
+  /** How many cards a board has on it, without those in the trash. */
+  cards: number;
 }
 
 export interface BackupInfo {

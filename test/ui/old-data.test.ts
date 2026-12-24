@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Card } from '../../shared/types.ts';
-import type { contents } from '../old-data/contents.ts';
+import { inTrash, type contents } from '../old-data/contents.ts';
 import { expect, test, type Drey } from './drey.ts';
 
 type Contents = ReturnType<typeof contents>;
@@ -17,7 +17,7 @@ async function read(drey: Drey, order: Contents): Promise<Contents> {
   return {
     cards: await all('cards', order.cards.map((c) => c.id)) as Card[],
     boards: (await all('boards', order.boards.map((b) => b.board.id))).map(({ cards, ...board }) => board),
-    trash: await drey.api('trash'),
+    trash: (await drey.api('trash')).map(inTrash),
   };
 }
 
@@ -65,11 +65,10 @@ for (const name of readdirSync(folder).filter((file) => file.endsWith('.db')).ma
     test('a card from its trash comes back to its place', async ({ drey, page }) => {
       await page.goto(drey.url);
       await expect(page.locator('.section')).toHaveCount(2);
-      await drey.button('Settings').click();
-      const item = page.locator('dialog.settings li', { hasText: 'In the trash' });
-      await drey.button('Restore', item).click();
-      await expect(item).toHaveCount(0);
-      await drey.button('Done').click();
+      await drey.openTrash();
+      await drey.button('Restore', drey.trashed('In the trash')).click();
+      await expect(drey.trashed('In the trash')).toHaveCount(0);
+      await drey.button('First board').first().click();
       await expect(drey.card('In the trash')).toContainText('Can still be restored.');
       await drey.saved();
       const { placements } = (await read(drey, before)).boards.find((b) => b.board.id === 'first')!;

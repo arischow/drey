@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BackupInfo, TrashItem } from '../shared/types.ts';
+import type { BackupInfo } from '../shared/types.ts';
 import { api } from './api.ts';
-import { restore, saveEverything } from './store.ts';
+import { saveEverything } from './store.ts';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const size = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
@@ -9,15 +9,13 @@ const size = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes /
 export function Settings({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [backups, setBackups] = useState<BackupInfo>();
-  const [trash, setTrash] = useState<TrashItem[]>([]);
   // The app's usual messages would be hidden behind this window.
   const [note, setNote] = useState('');
   useEffect(() => {
     dialog.current?.showModal();
     void saveEverything().then(async () => {
       setBackups(await api.backups());
-      setTrash(await api.trash());
-    }).catch(() => setNote('Couldn’t load your backups and trash. Check that drey is still running in your terminal.'));
+    }).catch(() => setNote('Couldn’t load your backups. Check that drey is still running in your terminal.'));
   }, []);
 
   const download = async () => {
@@ -61,22 +59,6 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <ul className="plain">{backups.files.slice(0, 5).map((f) => <li key={f.name}>{when.format(f.createdAt)} <span className="hint">{size(f.size)}</span></li>)}</ul>
           )}
           {backups && <p className="hint path">Kept in {backups.folder}</p>}
-        </section>
-
-        <section>
-          <h3>Trash</h3>
-          {trash.length
-            ? <ul className="plain">{trash.map((item) => (
-                <li key={item.id}>
-                  <span>{item.title || 'Untitled'} <span className="hint">{item.kind}, {when.format(item.deletedAt)}</span></span>
-                  <button type="button" className="button quiet" onClick={async () => {
-                    const done = await restore(item.kind, item.id);
-                    setNote(done ? `Restored “${item.title || 'Untitled'}”.` : 'That couldn’t be restored. Check that drey is still running in your terminal.');
-                    if (done) setTrash(await api.trash());
-                  }}>Restore</button>
-                </li>
-              ))}</ul>
-            : <p className="hint">Deleted cards and boards wait here until you restore them.</p>}
         </section>
       </div>
     </dialog>

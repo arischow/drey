@@ -166,6 +166,48 @@ test('a card with only a link goes to the trash, and links to it keep its title'
   assert.equal(store.linkedCards()[0].inTrash, false);
 });
 
+test('deleting for good: only from the trash, with its places, and links to it keep their words', () => {
+  const { store } = newStore();
+  store.createCard({ id: 'gone', doc: doc('Spacing') });
+  store.createCard({ id: 'c1', doc: titled('On ', link('gone')) });
+  store.createCard({ id: 'c2', doc: doc('Two', p('See ', link('gone'), ' and ', link('gone', 'this'), ' and ', link('c1'))) });
+  store.createCard({ id: 'c3', doc: doc('Three', p(link('c1'))) });
+  store.createBoard({ id: 'b1', name: 'B' });
+  store.saveLayout('b1', { rev: 1, placements: [place('p1', 'gone'), place('p2', 'c2'), place('p3', 'c3')], groups: [], connections: [connect('k', 'p1', 'p2'), connect('l', 'p2', 'p3')] });
+  const card = { kind: 'card', id: 'gone' };
+  assert.throws(() => store.deleteForGood({ items: [card] }), { status: 404 });
+  store.deleteCard('gone');
+  assert.throws(() => store.deleteForGood({ items: [{ kind: 'board', id: 'gone' }] }), { status: 404 });
+  assert.throws(() => store.deleteForGood({}), { status: 400 });
+  const before = store.card('c2');
+
+  assert.deepEqual(store.deleteForGood({ items: [card, { kind: 'card', id: 'c3' }] }).changed.sort(), ['c1', 'c2']);
+  assert.deepEqual(store.trash(), []);
+  assert.throws(() => store.restore('card', 'gone'), { status: 404 });
+  const after = store.card('c2');
+  assert.deepEqual(after.doc, doc('Two', p('See ', link('gone', 'Spacing'), ' and ', link('gone', 'this'), ' and ', link('c1'))));
+  assert.deepEqual([after.rev, after.updatedAt], [before.rev + 1, before.updatedAt]);
+  assert.equal(store.card('c1').title, 'On Spacing');
+  assert.deepEqual(store.searchCards('Spacing').map((c) => c.id).sort(), ['c1', 'c2', 'c3']);
+  assert.equal(store.card('c3').rev, 1);
+  const { placements, connections } = store.boardContents('b1');
+  assert.deepEqual([placements.map((x) => x.id), connections.map((x) => x.id)], [['p2', 'p3'], ['l']]);
+});
+
+test('deleting a board for good keeps its cards', () => {
+  const { store } = newStore();
+  seed(store);
+  const before = store.searchCards('').length;
+  store.deleteCard('sample-start');
+  store.deleteBoard('sample-board');
+  assert.deepEqual(store.trash().map((i) => [i.id, i.cards]).sort(), [['sample-board', 4], ['sample-start', 0]]);
+  assert.deepEqual(store.deleteForGood({ items: [{ kind: 'board', id: 'sample-board' }] }), { changed: [] });
+  assert.deepEqual(store.trash().map((i) => i.id), ['sample-start']);
+  assert.equal(store.searchCards('').length, before - 1);
+  store.restore('card', 'sample-start');
+  assert.deepEqual(store.boardsWith('sample-start'), []);
+});
+
 test('one card can sit on several boards, and edits show everywhere', () => {
   const { store } = newStore();
   store.createCard({ id: 'c1', doc: doc('Shared') });

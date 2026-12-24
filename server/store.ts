@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { bodyText, isBlank, linkedIds, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
+import { bodyText, isBlank, linkedIds, mapLinks, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import type { ExportData } from '../shared/export.ts';
 import type {
   BackupInfo, Board, BoardContents, Card, CardSummary, Color, Connection, DocNode, Group, Layout, LinkedCard, Placement, Side, TrashItem,
@@ -282,7 +282,7 @@ export class Store {
       );
     }
     return rows.map((r, i) => ({
-      id: r.id as string, title: r.title as string, updatedAt: r.updated_at as number,
+      id: r.id as string, title: r.title as string, rev: r.rev as number, updatedAt: r.updated_at as number,
       snippet: snippet(r.body as string, terms),
       ...(i < withText ? { doc: JSON.parse(r.doc as string) } : {}),
     }));
@@ -404,10 +404,14 @@ export class Store {
 
   trash(): TrashItem[] {
     return this.all(
-      `SELECT 'card' AS kind, id, title, deleted_at FROM cards WHERE deleted_at IS NOT NULL
-       UNION ALL SELECT 'board', id, name, deleted_at FROM boards WHERE deleted_at IS NOT NULL
+      `SELECT 'card' AS kind, id, title, body, 0 AS cards, deleted_at FROM cards WHERE deleted_at IS NOT NULL
+       UNION ALL SELECT 'board', id, name, '',
+         (SELECT count(*) FROM placements p JOIN cards c ON c.id = p.card_id WHERE p.board_id = boards.id AND c.deleted_at IS NULL),
+         deleted_at FROM boards WHERE deleted_at IS NOT NULL
        ORDER BY deleted_at DESC`,
-    ).map((r) => ({ kind: r.kind, id: r.id, title: r.title, deletedAt: r.deleted_at }) as TrashItem);
+    ).map((r) => ({
+      kind: r.kind, id: r.id, title: r.title, deletedAt: r.deleted_at, snippet: snippet(r.body as string, []), cards: r.cards,
+    }) as TrashItem);
   }
 
   restore(kind: string, itemId: string) {
@@ -419,6 +423,40 @@ export class Store {
         const row = this.get('SELECT id, title, body FROM cards WHERE id = ?', itemId)!;
         this.index({ id: itemId, title: row.title as string, body: row.body as string });
       }
+    });
+  }
+
+  /** Deletes things that are in the trash for good. Returns the cards that changed with it, because they link to a deleted one. */
+  deleteForGood(input: any): { changed: string[] } {
+    const wanted = new Set(list(input?.items).map((i) => `${i?.kind} ${id(i?.id)}`));
+    return this.write(() => {
+      const items = this.trash().filter((i) => wanted.has(`${i.kind} ${i.id}`));
+      if (!items.length) throw new HttpError(404, 'Not in the trash');
+      const cards = items.filter((i) => i.kind === 'card').map((i) => i.id);
+      const changed = this.nameLinks(new Set(cards));
+      for (const cardId of cards) {
+        const places = 'SELECT id FROM placements WHERE card_id = ?1';
+        this.run(`DELETE FROM connections WHERE source IN (${places}) OR target IN (${places})`, cardId);
+        this.run('DELETE FROM cards WHERE id = ?', cardId);
+      }
+      for (const { kind, id: boardId } of items) if (kind === 'board') this.run('DELETE FROM boards WHERE id = ?', boardId);
+      return { changed };
+    });
+  }
+
+  /** Gives links to these cards the title they show as a name of their own, so the text around them still makes sense without the cards. */
+  private nameLinks(cards: Set<string>): string[] {
+    if (!cards.size) return [];
+    return this.all(`SELECT id, doc FROM cards WHERE instr(doc, '"cardLink"') > 0`).flatMap((row) => {
+      const cardId = row.id as string;
+      const doc = JSON.parse(row.doc as string);
+      if (cards.has(cardId) || !linkedIds(doc).some((linked) => cards.has(linked))) return [];
+      const named = JSON.stringify(mapLinks(cardId, doc, this.findTitle, (link, text) =>
+        (cards.has(String(link.attrs?.cardId)) && !link.attrs?.name ? { ...link, attrs: { ...link.attrs, name: text || null } } : link)));
+      if (named === row.doc) return [];
+      // It says the same as before, so its title, the search and its place in the list stay as they are.
+      this.run('UPDATE cards SET doc = ?, rev = rev + 1 WHERE id = ?', named, cardId);
+      return [cardId];
     });
   }
 

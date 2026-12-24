@@ -188,7 +188,7 @@ test('a dividing line can be seen on a card of any colour, light and dark', asyn
   expect(Object.entries(contrasts).filter(([, contrast]) => contrast < 1.4)).toEqual([]);
 });
 
-test('boards can be made, renamed, deleted and brought back', async ({ drey, page }) => {
+test('boards can be made, renamed, moved to the trash and brought back', async ({ drey, page }) => {
   await drey.open();
   await drey.button('New board').click();
   await expect(page.getByLabel('Board name')).toBeFocused();
@@ -199,8 +199,8 @@ test('boards can be made, renamed, deleted and brought back', async ({ drey, pag
   await drey.button('How learning sticks').first().click();
   await expect(drey.cards).toHaveCount(5);
   await drey.button('Reading list').first().hover();
-  await drey.button('Delete Reading list').click();
-  await expect(drey.toast).toContainText('Deleted “Reading list”.');
+  await drey.button('Move Reading list to the trash').click();
+  await expect(drey.toast).toContainText('Moved “Reading list” to the trash.');
   await expect(page.locator('.board-list li')).toHaveCount(1);
   await drey.button('Undo', drey.toast).click();
   await expect(page.locator('.board-list li')).toHaveText(['How learning sticks', 'Reading list']);

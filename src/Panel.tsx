@@ -45,7 +45,7 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
   const editing = useStore((s) => s.editing?.place === 'panel' && s.editing.cardId === cardId);
   const board = useStore((s) => s.board);
   const here = useStore((s) => s.nodes.some((n) => n.type === 'card' && n.data.cardId === cardId));
-  const gallery = useStore((s) => s.gallery);
+  const gallery = useStore((s) => s.page === 'cards');
   const boards = useStore((s) => s.boards);
   const [saved, setSaved] = useState<string[]>();
   const [linking, setLinking] = useState<{ id: string; title: string }[]>([]);
@@ -79,7 +79,7 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
         <h3>Appears on</h3>
         {places.length
           ? <ul>{places.map((b) => (
-              <li key={b.id}><button type="button" className="button quiet" onClick={() => void openBoard(b.id, cardId)}><Icon name="target" /> {b.name}</button></li>
+              <li key={b.id}><button type="button" className="button quiet" onClick={() => void openBoard(b.id, cardId)}><Icon name="board" /> {b.name}</button></li>
             ))}</ul>
           : saved && <p className="hint">Not on any board.</p>}
         <div className="panel-add">

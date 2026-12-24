@@ -165,6 +165,13 @@ export class Drey {
     await this.button('All cards').click();
     await expect(this.page.locator('.tile').first()).toBeVisible();
   }
+  /** Goes to the page with what was deleted. */
+  async openTrash() {
+    await this.button(/^Trash/, this.page.locator('.sidebar')).click();
+    await expect(this.page).toHaveTitle('Trash – drey');
+  }
+  /** Something in the trash, by its title. */
+  trashed = (title: string) => this.page.locator('.trash li').filter({ has: this.page.locator('strong').getByText(title, { exact: true }) });
 }
 
 export const test = base.extend<{ drey: Drey; database: string }>({

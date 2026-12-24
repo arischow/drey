@@ -55,6 +55,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     case 'PUT boards/:id/layout': return send(store.saveLayout(itemId, body));
     case 'DELETE boards/:id': return send(store.deleteBoard(itemId));
     case 'GET trash': return send(store.trash());
+    case 'DELETE trash': return send(store.deleteForGood(body));
     case 'POST trash/:id/restore': return send(store.restore(body.kind, itemId));
     case 'GET backups': return send(store.backups());
     case 'POST backups': store.backupNow(); return send(store.backups());

@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, expectOnScreen, test, type Drey } from './drey.ts';
+import { doc, expect, expectOnScreen, paragraph, test, text, type Drey } from './drey.ts';
 
 // Takes a picture of every main part of drey, light and dark, for someone to look at. No test can tell whether something looks good.
 // `pnpm look` puts them into test-results/pictures, and `pnpm look -g settings` only takes the ones whose name has “settings” in it.
@@ -85,6 +85,31 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
     await drey.editor.getByText('Small and folded').click();
     await expect(drey.button('Toggle')).toHaveAttribute('aria-pressed', 'true');
     await drey.editor.getByText('The end').scrollIntoViewIfNeeded();
+  },
+  trash: async (drey) => {
+    await drey.api('cards/long', 'DELETE');
+    await drey.api('cards/untitled', 'DELETE');
+    await drey.api('boards/second', 'DELETE');
+    await drey.make('long-title', doc([text('What spacing, testing and sleep have to do with each other, with forgetting, and with everything else there is to know')], paragraph(text('Short.'))));
+    await drey.api('cards/long-title', 'DELETE');
+    await drey.page.reload();
+    await drey.openTrash();
+    await expect(drey.page.locator('.trash li')).toHaveCount(6);
+  },
+  'trash in a small window': async (drey) => {
+    await drey.page.setViewportSize({ width: 700, height: 520 });
+    await drey.openTrash();
+  },
+  'trash with nothing in it': async (drey) => {
+    await drey.openTrash();
+    await drey.button('Empty trash').click();
+    await drey.button('Delete for good', drey.page.locator('dialog.confirm')).click();
+    await expect(drey.page.locator('.empty')).toBeVisible();
+  },
+  'deleting for good': async (drey) => {
+    await drey.openTrash();
+    await drey.button('Empty trash').click();
+    await expectOnScreen(drey.page.locator('dialog.confirm'));
   },
   settings: async (drey) => {
     await drey.button('Settings').click();

@@ -40,6 +40,9 @@ export const api = {
   deleteBoard: (id: string) => call('DELETE', `boards/${id}`),
   saveLayout: (id: string, rev: number, layout: Layout) => call<Board>('PUT', `boards/${id}/layout`, { rev, ...layout }),
   trash: () => call<TrashItem[]>('GET', 'trash'),
+  /** Answers with the cards that changed because they link to a deleted one. */
+  deleteForGood: (items: Pick<TrashItem, 'kind' | 'id'>[]) =>
+    call<{ changed: string[] }>('DELETE', 'trash', { items: items.map(({ kind, id }) => ({ kind, id })) }),
   restore: (item: Pick<TrashItem, 'kind' | 'id'>) => call('POST', `trash/${item.id}/restore`, { kind: item.kind }),
   backups: () => call<BackupInfo>('GET', 'backups'),
   backupNow: () => call<BackupInfo>('POST', 'backups', {}),

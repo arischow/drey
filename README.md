@@ -21,7 +21,8 @@ Then open <http://localhost:4417>. Stop it with Ctrl+C.
 - **A board is an arrangement of cards.** The same card can be on many boards, and editing it changes it everywhere. Its place, size and colour belong to the board, so it can look different on each one.
 - **A card can link to other cards**, in its text and in its title. A link shows the title of the other card and follows it when that changes, unless you give the link a name of its own. An open card also lists the cards that link to it.
 - **Parts of a card can be folded away.** A toggle is a line or a heading with more under it, and the arrow in front of it hides or shows that. It stays the way you left it, on every board, and the search still finds what's folded away.
-- Removing a card from a board, or deleting the board, keeps the card. Deleting a card moves it to the trash in Settings.
+- Removing a card from a board, or deleting the board, keeps the card.
+- **Deleted cards and boards wait in the *Trash*** in the sidebar. There you can restore them to where they were, or delete them for good. Links to a card that's gone for good keep its title.
 
 ## Shortcuts
 
@@ -49,7 +50,7 @@ Browser extensions that take over the keyboard, such as Vimium, get plain keys l
 
 Everything is in `data/drey.db`, an SQLite database. Git ignores the `data` folder. Set `DREY_DATA` to keep it somewhere else, and `PORT` to use another port.
 
-drey copies the database to `data/backups` once a day when something has changed, and before a new version changes how data is stored. These copies are on the same disk, so back up the folder elsewhere too.
+drey copies the database to `data/backups` once a day when something has changed, and before a new version changes how data is stored. These copies are on the same disk, so back up the folder elsewhere too. A copy still has the cards that were deleted for good after it was made.
 
 To go back to a backup:
 

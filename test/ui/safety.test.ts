@@ -30,9 +30,8 @@ test('a second window follows the first', async ({ drey, page, context }) => {
   await expect(other.locator('.card-link')).toHaveText('Spacing effect');
 });
 
-test('Settings exports everything, backs up and restores', async ({ drey, page }) => {
+test('Settings exports everything and backs up', async ({ drey, page }) => {
   await drey.change('sample-forgetting', (d) => ({ ...d, content: [...d.content!, paragraph(link('sample-spacing'), text(' '), link('sample-question', 'open'))] }));
-  await drey.api('cards/sample-start', 'DELETE');
   await page.goto(drey.url);
   await drey.button('Settings').click();
   const settings = page.locator('dialog.settings');
@@ -44,9 +43,6 @@ test('Settings exports everything, backs up and restores', async ({ drey, page }
 
   await drey.button('Back up now').click();
   await expect(settings.getByRole('status')).toHaveText('Backed up.');
-  await drey.button('Restore', settings).click();
-  await expect(settings.getByRole('status')).toHaveText('Restored “Start here”.');
   await drey.button('Done').click();
   await expect(settings).toHaveCount(0);
-  await expect(drey.card('Start here')).toBeVisible();
 });
