@@ -47,6 +47,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     case 'GET cards/:id/links': return send(store.linksTo(itemId));
     case 'PATCH cards/:id': return send(store.updateCard(itemId, body));
     case 'DELETE cards/:id': return send(store.deleteCard(itemId));
+    case 'DELETE empty-cards': return send(store.deleteEmptyCards());
     case 'GET links': return send(store.linkedCards());
     case 'GET boards': return send(store.boards());
     case 'POST boards': return send(store.createBoard(body));

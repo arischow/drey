@@ -63,6 +63,17 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
     await expect(drey.side).toBeVisible();
   },
   'all cards': (drey) => drey.openGallery(),
+  'all cards without a board': async (drey) => {
+    await drey.make('empty', doc([]));
+    await drey.openGallery();
+    await drey.button(/^Not on a board/).click();
+    await expect(drey.page.locator('.tile')).toHaveCount(2);
+  },
+  'all cards in a small window': async (drey) => {
+    await drey.make('empty', doc([]));
+    await drey.openGallery();
+    await drey.page.setViewportSize({ width: 640, height: 420 });
+  },
   'card in its window': async (drey) => {
     await drey.openGallery();
     await drey.tile('One of everything').click();

@@ -284,6 +284,27 @@ test('the gallery gets full text only for the cards it shows', () => {
   assert.ok(store.searchCards('').every((c) => !c.doc));
 });
 
+test('a card needs a board until it is on one that isn’t in the trash', () => {
+  const { store } = newStore();
+  for (const c of ['c1', 'c2']) store.createCard({ id: c, doc: doc(c) });
+  store.createBoard({ id: 'b1', name: 'B' });
+  store.saveLayout('b1', { rev: 1, placements: [place('p1', 'c1')], groups: [], connections: [] });
+  const loose = () => store.searchCards('').filter((c) => c.loose).map((c) => c.id).sort();
+  assert.deepEqual(loose(), ['c2']);
+  store.deleteBoard('b1');
+  assert.deepEqual(loose(), ['c1', 'c2']);
+});
+
+test('cleaning up only deletes cards with nothing in them that aren’t on a board', () => {
+  const { store } = newStore();
+  const cards = { empty: doc(''), 'on-a-board': doc(''), 'only-a-title': doc('Title'), 'only-a-line': doc('', { type: 'horizontalRule' }) };
+  for (const [id, content] of Object.entries(cards)) store.createCard({ id, doc: content });
+  store.createBoard({ id: 'b1', name: 'B' });
+  store.saveLayout('b1', { rev: 1, placements: [place('p1', 'on-a-board')], groups: [], connections: [] });
+  assert.deepEqual(store.deleteEmptyCards(), ['empty']);
+  assert.deepEqual(store.searchCards('').map((c) => c.id).sort(), ['on-a-board', 'only-a-line', 'only-a-title']);
+});
+
 test('a free spot never covers a card or a group', () => {
   const layout: { placements: any[]; groups: any[] } = { placements: [], groups: [{ x: -50, y: -20, w: 400, h: 300 }] };
   assert.deepEqual(freeSpot({ placements: [], groups: [] }), { x: 0, y: 0 });
