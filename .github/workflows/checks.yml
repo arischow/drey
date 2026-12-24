@@ -41,7 +41,8 @@ jobs:
 
   app:
     name: Mac app
-    runs-on: macos-26
+    # The same as macos-26 for now, but that label often didn't get a Mac at all.
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - *checkout
@@ -67,7 +68,7 @@ jobs:
 
   page:
     name: Page in ${{ matrix.browser }}
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
