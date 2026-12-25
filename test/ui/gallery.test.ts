@@ -45,9 +45,35 @@ test('All cards can show only the ones that still need a board', async ({ drey, 
   await drey.button('Not on a board 1').click();
   await expect(page.locator('.count')).toHaveText('1 of 6');
   await drey.tile('Loose card').click();
-  await drey.window.getByLabel('Add to a board').selectOption('How learning sticks');
+  await drey.button('Add to a board…').click();
+  await drey.pick('learning');
   await drey.button('Close', drey.window).click();
   await expect(page.locator('.empty')).toHaveText('Every card is on a board.');
+});
+
+test('an open card can go on a new board, and leads to the ones it is on', async ({ drey, page }) => {
+  await drey.open();
+  await drey.openGallery();
+  await drey.tile('Spacing').click();
+  const add = drey.button('Add to a board…');
+  const boards = drey.picker.locator('li');
+  await add.click();
+  await expect(boards).toHaveText(['How learning sticksAlready on it']);
+  const [search, button, card] = await Promise.all([drey.picker, add, drey.window].map(async (part) => (await part.boundingBox())!));
+  expect(search.y + search.height, 'above the button').toBeLessThanOrEqual(button.y);
+  expect(search.x + search.width, 'ends where the button does').toBeCloseTo(button.x + button.width, 0);
+  expect(search.y, 'inside the window').toBeGreaterThan(card.y);
+  await drey.pick('Memory');
+  await expect(drey.toast).toContainText('Added to “Memory”.');
+  await expect(drey.window.locator('footer li')).toHaveText(['How learning sticks', 'Memory']);
+
+  await add.click();
+  await drey.type('memory');
+  // There is no need for a second one.
+  await expect(boards).toHaveText(['MemoryAlready on it']);
+  await drey.press('Enter');
+  await expect(page).toHaveTitle('Memory – drey');
+  await expect(drey.selected).toHaveText('Spacing');
 });
 
 test('empty cards can be deleted, one by one or all at once', async ({ drey, page }) => {

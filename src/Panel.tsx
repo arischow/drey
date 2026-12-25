@@ -4,8 +4,8 @@ import { CardEditor, CardText } from './editor.tsx';
 import { Icon, IconButton } from './icons.tsx';
 import { composing } from './keys.ts';
 import { Messages } from './Messages.tsx';
-import { LinkSearch } from './Picker.tsx';
-import { addToBoard, closePanel, deleteCard, edit, goToCard, openBoard, placeCard, useStore, view } from './store.ts';
+import { BoardSearch, LinkSearch, type Spot } from './Picker.tsx';
+import { closePanel, deleteCard, edit, goToCard, openBoard, placeCard, useStore, view } from './store.ts';
 
 /** A card open at the side of a board, which stays in use next to it. */
 export function Panel({ cardId }: { cardId: string }) {
@@ -30,7 +30,7 @@ export function CardWindow({ cardId }: { cardId: string }) {
       onMouseDown={(e) => {
         pressedOutside.current = e.target === dialog.current;
         // Pressing an empty part of the window leaves the cursor in the text.
-        if (!(e.target as HTMLElement).closest('.panel-body, .picker, button, select')) e.preventDefault();
+        if (!(e.target as HTMLElement).closest('.panel-body, .picker, button')) e.preventDefault();
       }}
       // Selecting text and letting go outside the window is also a click out there, but shouldn't close it.
       onClick={(e) => { if (pressedOutside.current && e.target === dialog.current) close(); }}>
@@ -49,6 +49,10 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
   const boards = useStore((s) => s.boards);
   const [saved, setSaved] = useState<string[]>();
   const [linking, setLinking] = useState<{ id: string; title: string }[]>([]);
+  /** Where the search for another board is, while it's open. */
+  const [adding, setAdding] = useState<Spot>();
+  const addButton = useRef<HTMLButtonElement>(null);
+  const focusedBefore = useRef<Element>(null);
   // The list of cards is fetched again after every save, which is also when these answers can change.
   const library = useStore((s) => s.library);
   useEffect(() => {
@@ -61,7 +65,16 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
   // What is on screen is newer than what was saved.
   const isOn = (id: string) => (id === board?.id ? here : !!saved?.includes(id));
   const places = boards.filter((b) => isOn(b.id));
-  const free = boards.filter((b) => !isOn(b.id));
+  const openSearch = () => {
+    const { left, top, bottom } = addButton.current!.getBoundingClientRect();
+    focusedBefore.current = document.activeElement;
+    setAdding({ left, top, bottom, right: addButton.current!.parentElement!.getBoundingClientRect().right });
+  };
+  const closeSearch = (goBack: boolean) => {
+    setAdding(undefined);
+    const before = focusedBefore.current;
+    if (goBack) (before instanceof HTMLElement && before !== document.body ? before : addButton.current)?.focus();
+  };
   return (
     <>
       <header>
@@ -84,12 +97,11 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
           : saved && <p className="hint">Not on any board.</p>}
         <div className="panel-add">
           {!gallery && board && !here && <button type="button" className="button" onClick={() => void placeCard(cardId, view.spot())}><Icon name="plus" /> Add to “{board.name}”</button>}
-          {saved && free.some((b) => gallery || b.id !== board?.id) && (
-            <select className="button" value="" aria-label="Add to a board" onChange={(e) => void addToBoard(e.target.value, cardId)}>
-              <option value="" disabled>{gallery || here ? 'Add to a board…' : 'Another board…'}</option>
-              {free.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          )}
+          {/* Pressing it leaves the focus where it is, so that it can go back there. */}
+          <button type="button" className="button" ref={addButton} aria-expanded={!!adding} onMouseDown={(e) => e.preventDefault()}
+            onClick={() => (adding ? closeSearch(true) : openSearch())}>
+            {gallery || here ? <><Icon name="plus" /> Add to a board…</> : 'Another board…'}
+          </button>
         </div>
         {linking.length > 0 && (
           <div className="linked-from">
@@ -100,6 +112,7 @@ function OpenCard({ cardId, onClose }: { cardId: string; onClose: () => void }) 
           </div>
         )}
       </footer>
+      {adding && <BoardSearch cardId={cardId} on={new Set(places.map((b) => b.id))} at={adding} onClose={closeSearch} />}
     </>
   );
 }

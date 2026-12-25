@@ -201,4 +201,12 @@ test('the tools and the search fit in a small window', async ({ drey, page }) =>
   await expect(drey.picker.locator('li')).toHaveCount(4);
   await expectOnScreen(drey.picker);
   expect((await drey.picker.boundingBox())!.height).toBeGreaterThan(120);
+  await drey.press('Escape');
+  await drey.press('Escape');
+  await drey.button('Open at the side').click();
+  await drey.button('Add to a board…').click();
+  await expectOnScreen(drey.picker);
+  await drey.press('Escape');
+  await expect(drey.picker).toHaveCount(0);
+  await expect(drey.editor).toBeFocused();
 });

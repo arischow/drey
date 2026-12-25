@@ -422,13 +422,18 @@ window.addEventListener('beforeunload', (event) => {
 
 /* ---------- Boards ---------- */
 
-export async function createBoard(): Promise<string | undefined> {
-  const board = await attempt(() => api.createBoard({ id: newId(), name: 'Untitled board' }));
+async function makeBoard(name: string): Promise<Board | undefined> {
+  const board = await attempt(() => api.createBoard({ id: newId(), name }));
   if (!board) return;
   set((s) => ({ boards: [...s.boards, board] }));
   tell({ type: 'lists' });
-  await openBoard(board.id);
-  return board.id;
+  return board;
+}
+
+export async function createBoard(): Promise<string | undefined> {
+  const board = await makeBoard('Untitled board');
+  if (board) await openBoard(board.id);
+  return board?.id;
 }
 
 export async function renameBoard(boardId: string, name: string) {
@@ -608,6 +613,12 @@ export async function addToBoard(boardId: string, cardId: string) {
   tell({ type: 'board', id: boardId });
   refreshLibrary(0);
   toast(`Added to “${name}”.`, open);
+}
+
+/** Makes a board with this card on it. It doesn't open, because the card may still be being written. */
+export async function addToNewBoard(name: string, cardId: string) {
+  const board = await makeBoard(name);
+  if (board) await addToBoard(board.id, cardId);
 }
 
 export async function openPanel(cardId: string) {
