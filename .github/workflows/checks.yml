@@ -49,6 +49,20 @@ jobs:
       - *pnpm
       - *node
       - *packages
+      # On GitHub's Intel Macs, the part of macOS that draws icons keeps crashing, and whatever asks it for one waits forever: Chrome
+      # when it downloads something, and the app when it asks where to save a file. With this setting, it doesn't crash.
+      # https://github.com/actions/runner-images/issues/14751
+      - &icons
+        name: Keep macOS drawing icons
+        timeout-minutes: 2
+        run: |
+          agent=com.apple.iconservices.iconservicesagent
+          plist="$RUNNER_TEMP/$agent.plist"
+          plutil -convert xml1 -o "$plist" "/System/Library/LaunchAgents/$agent.plist"
+          plutil -replace EnvironmentVariables -json '{"MTL_ERROR_MODE":"nslog"}' "$plist"
+          launchctl bootout "gui/$UID/$agent" || true
+          launchctl bootstrap "gui/$UID" "$plist"
+          time osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.iconForFile("/Applications").size.width'
       - name: Build the app
         id: build
         run: pnpm mac
@@ -83,6 +97,7 @@ jobs:
       - *pnpm
       - *node
       - *packages
+      - *icons
       # Chrome is already there.
       - run: pnpm exec playwright install webkit
         if: matrix.browser == 'webkit'
