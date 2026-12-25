@@ -26,8 +26,8 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--board); color: var(--ink); overflow: hidden; }
 h2, h3, p, ul { margin: 0; }
-button, input, select { font: inherit; color: inherit; }
-button, select { cursor: pointer; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .38; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon { flex: none; }

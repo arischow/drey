@@ -86,6 +86,21 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
     await expect(drey.editor).toBeFocused();
     await expect(drey.linkedFrom).toHaveCount(1);
   },
+  'board for a card in its window': async (drey) => {
+    await drey.openGallery();
+    await drey.tile('One of everything').click();
+    await drey.button('Add to a board…').click();
+    await expect(drey.picker.locator('li')).toHaveCount(3);
+  },
+  'board for a card at the side': async (drey) => {
+    await closer(drey);
+    await drey.button('Open at the side').click();
+    // The card stays open there, on a board that doesn't have it.
+    await drey.button('第二 board').first().click();
+    await drey.button('Another board…').click();
+    await drey.type('board');
+    await expect(drey.picker.locator('li')).toHaveCount(3);
+  },
   'toggles while reading': async (drey) => {
     await drey.page.setViewportSize({ width: 1280, height: 1500 });
     await drey.press('Meta+k');
