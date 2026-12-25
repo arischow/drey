@@ -29,17 +29,44 @@ test('a second window follows the first', async ({ drey, page, context }) => {
   await expect(page.locator('.card-link')).toHaveText('Spacing effect');
   await expect(other.locator('.card-link')).toHaveText('Spacing effect');
 
+  // The card is open in the second window when it's deleted in the first.
+  await other.locator('.card-link').click();
+  await other.getByRole('button', { name: 'Open at the side' }).click();
+  await expect(other.locator('.panel-side')).toBeVisible();
   const count = other.locator('.sidebar .count');
   await drey.card('Spacing').click();
   await drey.button('Open at the side').click();
   await drey.button('Move card to the trash').click();
   await expect(count).toHaveText('1');
-  await expect(other.locator('.card-link[data-gone]')).toHaveText('Spacing effect');
+  await expect(other.locator('.panel-side')).toHaveCount(0);
+  await expect(other.locator('.toast')).toContainText('This card was deleted in another window.');
   await drey.openTrash();
   await drey.button('Delete for good', drey.trashed('Spacing effect')).click();
   await drey.button('Delete for good', drey.question).click();
   await expect(count).toHaveCount(0);
-  await expect(other.locator('.card-link')).toHaveText('Spacing effect');
+  await expect(other.locator('.card-link[data-gone]')).toHaveText('Spacing effect');
+});
+
+test('words written in a card that was changed or deleted somewhere else are kept', async ({ drey, page }) => {
+  drey.expected = [/(404|409).*\/api\/cards\//];
+  // Someone goes on writing while drey saves their version.
+  await page.route('**/api/cards', async (route) => {
+    await page.keyboard.insertText(' lost.');
+    await route.continue();
+  }, { times: 2 });
+  await drey.open();
+  await drey.write(drey.card('Spacing'));
+  await drey.append('sample-spacing', paragraph('From somewhere else.'));
+  await page.keyboard.insertText(' Not');
+  await expect(drey.toast).toContainText('This card was also edited in another window. Your version is saved as a separate card.');
+  await expect(drey.card('Spacing')).toContainText('From somewhere else.');
+
+  await drey.write(drey.card('Forgetting curve'));
+  await drey.api('cards/sample-forgetting', 'DELETE');
+  await page.keyboard.insertText(' Not');
+  await expect(drey.toast).toContainText('This card was deleted in another window. Your version is saved as a separate card.');
+  await expect(drey.card('Forgetting curve')).toHaveCount(0);
+  expect(await drey.titles('Not lost')).toEqual(['Forgetting curve (your copy)', 'Spacing (your copy)']);
 });
 
 test('Settings exports everything and backs up', async ({ drey, page }) => {

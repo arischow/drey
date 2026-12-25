@@ -211,21 +211,40 @@ function saveCard(cardId: string) {
       refreshLibrary();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) return resolveConflict(cardId);
-      if (error instanceof ApiError && error.status === 404) return void toast('This card was deleted in another window. If it’s still in the trash, you can restore it there.');
-      throw error;
+      if (!isMissing(error)) throw error;
+      // It was deleted right here, such as a new card that stayed empty.
+      if (!get().cards[cardId]) return;
+      // Whoever deleted it didn't know about these words.
+      await saveCopy(cardId);
+      forget(cardId);
+      toast('This card was deleted in another window. Your version is saved as a separate card.');
+      // This may open another board, which waits for every save to finish, also this one.
+      void reloadLists();
     }
   });
 }
 
+const isMissing = (error: unknown) => error instanceof ApiError && error.status === 404;
+
+/** Saves what a card says in this window as a card of its own, also what is written while that is on its way. */
+async function saveCopy(cardId: string) {
+  const id = newId();
+  let rev = 0;
+  let saved: DocNode | undefined;
+  for (let card; (card = get().cards[cardId]) && card.doc !== saved; saved = card.doc) {
+    const [, ...body] = card.doc.content ?? [];
+    const title = emptyDoc(`${titleOf(cardId, card.doc, findTitle) || 'Untitled'} (your copy)`);
+    const doc = { ...title, content: [...title.content!, ...body] };
+    ({ rev } = saved ? await api.updateCard(id, { rev, doc }) : await api.createCard({ id, doc }));
+  }
+}
+
 /** Someone else saved this card first. Keep both versions rather than picking a winner. */
 async function resolveConflict(cardId: string) {
-  const mine = get().cards[cardId];
   const latest = await api.card(cardId);
   unsaved.delete(cardId);
-  if (JSON.stringify(latest.doc) !== JSON.stringify(mine.doc)) {
-    const [, ...body] = mine.doc.content ?? [];
-    const doc = { ...emptyDoc(`${titleOf(cardId, mine.doc, findTitle) || 'Untitled'} (your copy)`) };
-    await api.createCard({ id: newId(), doc: { ...doc, content: [...doc.content!, ...body] } });
+  if (JSON.stringify(latest.doc) !== JSON.stringify(get().cards[cardId].doc)) {
+    await saveCopy(cardId);
     toast('This card was also edited in another window. Your version is saved as a separate card.');
   }
   replaceCard(latest);
@@ -234,6 +253,20 @@ async function resolveConflict(cardId: string) {
 
 function replaceCard(card: Card) {
   set((s) => ({ cards: { ...s.cards, [card.id]: card }, epochs: { ...s.epochs, [card.id]: (s.epochs[card.id] ?? 0) + 1 } }));
+}
+
+/** Takes a card that was deleted out of everything this window shows. Returns whether it was on the open board. */
+function forget(cardId: string) {
+  const gone = new Set(get().nodes.filter((n) => n.type === 'card' && n.data.cardId === cardId).map((n) => n.id));
+  set((s) => {
+    const { [cardId]: _, ...cards } = s.cards;
+    return {
+      cards, library: s.library.filter((c) => c.id !== cardId),
+      nodes: s.nodes.filter((n) => !gone.has(n.id)), edges: s.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
+      panelCardId: s.panelCardId === cardId ? null : s.panelCardId, editing: s.editing?.cardId === cardId ? null : s.editing,
+    };
+  });
+  return gone.size > 0;
 }
 
 let libraryTimer: ReturnType<typeof setTimeout>;
@@ -346,12 +379,21 @@ otherTabs.onmessage = async ({ data }) => {
   }
 };
 
-/** Takes over a change that was made to a card somewhere else, unless it's being changed here too. */
+/** Takes over a change that was made to a card somewhere else, or that it was deleted, unless it's being changed here too. */
 async function followCard(cardId: string) {
   const known = () => get().cards[cardId] && !saver.isDirty(`card:${cardId}`);
   if (!known()) return;
-  const card = await api.card(cardId).catch(() => undefined);
-  if (card && known() && card.rev !== get().cards[cardId].rev) replaceCard(card);
+  const card = await api.card(cardId).catch((error) => (isMissing(error) ? null : undefined));
+  if (card === undefined || !known()) return;
+  const { cards, panelCardId, editing } = get();
+  if (card) {
+    if (card.rev !== cards[cardId].rev) replaceCard(card);
+    return;
+  }
+  if (panelCardId === cardId || editing?.cardId === cardId) {
+    toast('This card was deleted in another window. If it’s still in the trash, you can restore it there.');
+  }
+  forget(cardId);
 }
 
 async function reloadLists() {
@@ -431,8 +473,9 @@ export async function deleteForGood(items: TrashItem[]): Promise<boolean> {
   }
   const done = await attempt(() => api.deleteForGood(items));
   if (!done) return false;
-  await Promise.all(done.changed.map(followCard));
-  for (const id of done.changed) tell({ type: 'card', id });
+  const cards = [...done.changed, ...items.filter((i) => i.kind === 'card').map((i) => i.id)];
+  await Promise.all(cards.map(followCard));
+  for (const id of cards) tell({ type: 'card', id });
   await reloadLists();
   tell({ type: 'lists' });
   return true;
@@ -458,18 +501,12 @@ export function edit(cardId: string, place: 'board' | 'panel', fresh = false) {
 function discardIfBlank(cardId: string) {
   const card = get().cards[cardId];
   if (!card || !isBlank(card.doc)) return;
-  const gone = new Set(get().nodes.filter((n) => n.type === 'card' && n.data.cardId === cardId).map((n) => n.id));
-  set((s) => {
-    const { [cardId]: _, ...cards } = s.cards;
-    return {
-      cards, library: s.library.filter((c) => c.id !== cardId), nodes: s.nodes.filter((n) => !gone.has(n.id)), edges: s.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
-      past: gone.size ? s.past.slice(0, -1) : s.past, panelCardId: s.panelCardId === cardId ? null : s.panelCardId,
-    };
-  });
+  const wasOnBoard = forget(cardId);
+  if (wasOnBoard) set((s) => ({ past: s.past.slice(0, -1) }));
   const wasSaved = !unsaved.delete(cardId) || saver.isRunning(`card:${cardId}`);
   saver.cancel(`card:${cardId}`);
   if (wasSaved) void api.deleteCard(cardId).then(() => refreshLibrary(), () => undefined);
-  if (gone.size) saveLayout();
+  if (wasOnBoard) saveLayout();
 }
 
 export function updateDoc(cardId: string, doc: DocNode) {
@@ -596,11 +633,9 @@ export async function deleteCard(cardId: string) {
   if (!get().cards[cardId]) return;
   await saver.flush();
   if (!(await attempt(() => api.deleteCard(cardId)))) return;
-  set((s) => {
-    const { [cardId]: _, ...cards } = s.cards;
-    return { cards, panelCardId: s.panelCardId === cardId ? null : s.panelCardId };
-  });
+  forget(cardId);
   await reloadLists();
+  tell({ type: 'card', id: cardId });
   tell({ type: 'lists' });
   if (isBlank(card.doc)) return toast('Deleted an empty card.');
   toast(`Moved “${title}” to the trash.`, { label: 'Undo', run: () => void restore('card', cardId) });
@@ -611,8 +646,9 @@ export async function deleteEmptyCards() {
   if (!(await saver.flush())) return toast('Your last changes haven’t saved yet. Try again in a moment.');
   const gone = await attempt(() => api.deleteEmptyCards());
   if (!gone) return;
-  set((s) => ({ cards: Object.fromEntries(Object.entries(s.cards).filter(([id]) => !gone.includes(id))) }));
+  gone.forEach(forget);
   refreshLibrary(0);
+  for (const id of gone) tell({ type: 'card', id });
   tell({ type: 'lists' });
   toast(gone.length === 1 ? 'Deleted an empty card.' : `Deleted ${gone.length} empty cards.`);
 }
