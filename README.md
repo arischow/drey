@@ -91,7 +91,7 @@ To work on something without touching what's in this folder, give it a [working 
 claude --worktree folding-toggles
 ```
 
-Then `/try` in Claude Code, or `pnpm try` in that folder, opens its app. When it's good, open a pull request. Once it's merged, pull `main` here and run `pnpm ship`. Removing the working tree also removes its app and the cards in it, so quit the app first.
+Then `/try` in Claude Code, or `pnpm try` in that folder, opens its app. When it's good, open a pull request, which GitHub only lets you merge once all checks passed. After merging, pull `main` here and run `pnpm ship`. Removing the working tree also removes its app and the cards in it, so quit the app first.
 
 The page tests need Google Chrome, and WebKit from `pnpm exec playwright install webkit`. Each test has its own server and data, so your cards are safe. When one fails, `test-results/tests` has a screenshot and a recording of it.
 

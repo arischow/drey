@@ -24,10 +24,10 @@ function checksOf(commit: string): Run | undefined {
   return gh('run', 'list', '--workflow', 'checks.yml', '--branch', 'main', '--commit', commit, '--limit', '1', '--json', 'databaseId,status,conclusion,url')[0];
 }
 
-/** GitHub also calls it a failure if it had no Mac for some of the checks and gave up on them. */
+/** GitHub also calls it a failure if it had no Mac for some of the checks and gave up on them. “All checks” only says that something is missing. */
 function whyNot({ databaseId, url }: Run) {
-  const { jobs } = gh('run', 'view', String(databaseId), '--json', 'jobs') as { jobs: { conclusion: string }[] };
-  return jobs.some((job) => job.conclusion === 'failure') ? `The checks on GitHub failed, so nothing was installed: ${url}`
+  const { jobs } = gh('run', 'view', String(databaseId), '--json', 'jobs') as { jobs: { name: string; conclusion: string }[] };
+  return jobs.some((job) => job.conclusion === 'failure' && job.name !== 'All checks') ? `The checks on GitHub failed, so nothing was installed: ${url}`
     : `GitHub didn’t finish the checks, maybe because it had no Mac for some of them, so nothing was installed: ${url}
 “gh run rerun ${databaseId} --failed” lets it try again, and “pnpm ship --here” runs the checks on this Mac.`;
 }
@@ -93,7 +93,7 @@ async function ship(): Promise<string | undefined> {
     else {
       const commit = git(project, 'rev-parse', 'HEAD');
       if (git(project, 'status', '--porcelain', '--', ...SOURCES)) throw new NotYet('There are changes that aren’t committed, so GitHub hasn’t checked them.');
-      if (!git(project, 'branch', '--remotes', '--contains', commit, '--list', 'origin/main')) throw new NotYet('The last commit isn’t on GitHub yet. Push main first.');
+      if (!git(project, 'branch', '--remotes', '--contains', commit, '--list', 'origin/main')) throw new NotYet('The last commit isn’t in main on GitHub yet. It gets there with a pull request.');
 
       const checks = checksOf(commit);
       if (!checks) {

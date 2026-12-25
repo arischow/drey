@@ -17,4 +17,4 @@ Never give it the real cards. If the user wants to try it with theirs, ask them 
 # Working in parallel
 
 - One thing, one worktree: `claude --worktree <name>` in another terminal, or EnterWorktree in this session if the user asks for it. It starts from the last commit in the main folder, so uncommitted changes there are missing.
-- When the user is happy with it: merge the branch into `main` in the main folder, if they ask you to. Only from there, and once `main` is pushed and GitHub's checks passed, `pnpm ship` or the hook puts it into `/Applications`. Before removing the worktree, have the user quit its app, because its cards go away with it.
+- When the user is happy with it: open a pull request, and merge it once all checks passed, if they ask you to. After `main` is pulled in the main folder, and GitHub's checks of it passed, `pnpm ship` or the hook there puts it into `/Applications`. Before removing the worktree, have the user quit its app, because its cards go away with it.
