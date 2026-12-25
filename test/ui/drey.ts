@@ -79,6 +79,10 @@ export class Drey {
     const card = await this.api(`cards/${id}`);
     return this.api(`cards/${id}`, 'PATCH', { rev: card.rev, doc: change(card.doc) });
   }
+  /** Adds something to the end of a card without using the page. */
+  append = (id: string, ...more: DocNode[]) => this.change(id, (d) => ({ ...d, content: [...d.content!, ...more] }));
+  /** Where a card is on the sample board. */
+  placement = async (cardId: string) => (await this.api('boards/sample-board')).placements.find((p: { cardId: string }) => p.cardId === cardId);
   titles = async (query: string) => ((await this.api(`cards?q=${encodeURIComponent(query)}&text=0`)) as { title: string }[]).map((c) => c.title).sort();
 
   /** Opens the page and waits until the board is there and has stopped moving. */
@@ -122,6 +126,19 @@ export class Drey {
     await expect(card.locator('.ProseMirror')).toBeFocused();
     await this.press('Meta+ArrowDown');
   }
+  /** Opens the board with only this in the card about the forgetting curve. */
+  async show(...content: DocNode[]) {
+    await this.change('sample-forgetting', () => doc('Forgetting curve', ...content));
+    await this.open();
+  }
+  /** Does the same, and starts writing at the end of it. */
+  async writeIn(...content: DocNode[]) {
+    await this.show(...content);
+    await this.write(this.card('Forgetting curve'));
+  }
+  /** What the server has in that card below its title, in the form that `outline` gives it. */
+  lines = async () => outline((await this.api('cards/sample-forgetting')).doc.content.slice(1));
+  expectLines = (...lines: string[]) => expect.poll(this.lines).toEqual(lines);
   /** Picks the first card that the open search finds. */
   async pick(query: string) {
     await expect(this.picker.getByRole('combobox')).toBeFocused();
@@ -130,17 +147,20 @@ export class Drey {
     await expect(this.picker).toHaveCount(0);
     await expect(this.editor).toBeFocused();
   }
-  /** Pastes into the text, without the real clipboard, which belongs to whoever is using this computer. */
-  async paste(plain: string, html?: string) {
-    await this.page.evaluate(async ([plain, html]) => {
-      // Browsers tell the page what was just selected a moment later, but still before anyone could press ⌘V.
+  /** Copies or pastes without the real clipboard, which belongs to whoever is using this computer. Returns what is on this one then. */
+  private clipboard(what: 'copy' | 'paste', plain = '', html = '') {
+    return this.page.evaluate(async ({ what, plain, html }) => {
+      // Browsers tell the page what was just selected a moment later, but still before anyone could press ⌘C or ⌘V.
       for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       const clipboardData = new DataTransfer();
-      clipboardData.setData('text/plain', plain!);
+      if (plain) clipboardData.setData('text/plain', plain);
       if (html) clipboardData.setData('text/html', html);
-      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    }, [plain, html]);
+      document.activeElement!.dispatchEvent(new ClipboardEvent(what, { clipboardData, bubbles: true, cancelable: true }));
+      return { plain: clipboardData.getData('text/plain'), html: clipboardData.getData('text/html') };
+    }, { what, plain, html });
   }
+  copy = () => this.clipboard('copy');
+  paste = (plain: string, html?: string) => this.clipboard('paste', plain, html);
   /** Presses the mouse on something and moves it, by as much as it moves on the screen. `at` is where on it, from 0 to 1. */
   async drag(what: Locator, by: { x?: number; y?: number }, at = { x: 0.5, y: 0.5 }) {
     const box = (await what.boundingBox())!;
@@ -170,6 +190,8 @@ export class Drey {
     await this.button(/^Trash/, this.page.locator('.sidebar')).click();
     await expect(this.page).toHaveTitle('Trash – drey');
   }
+  /** What asks whether something should really be deleted for good. */
+  get question() { return this.page.locator('dialog.confirm'); }
   /** Something in the trash, by its title. */
   trashed = (title: string) => this.page.locator('.trash li').filter({ has: this.page.locator('strong').getByText(title, { exact: true }) });
 }
@@ -194,10 +216,40 @@ export const test = base.extend<{ drey: Drey; database: string }>({
   },
 });
 
-export const text = (value: string): DocNode => ({ type: 'text', text: value });
+const words = (content: (DocNode | string)[]) => content.map((c): DocNode => (typeof c === 'string' ? { type: 'text', text: c } : c));
 export const link = (cardId: string, name: string | null = null): DocNode => ({ type: 'cardLink', attrs: { cardId, name } });
-export const paragraph = (...content: DocNode[]): DocNode => ({ type: 'paragraph', content });
-export const doc = (title: DocNode[], ...content: DocNode[]): DocNode => ({ type: 'doc', content: [{ type: 'title', content: title }, ...content] });
+export const paragraph = (...content: (DocNode | string)[]): DocNode => ({ type: 'paragraph', content: words(content) });
+export const heading = (level: number, text: string): DocNode => ({ type: 'heading', attrs: { level }, content: words([text]) });
+export const toggle = (folded: boolean, ...content: DocNode[]): DocNode => ({ type: 'toggle', attrs: { folded }, content });
+export const doc = (title: string, ...content: DocNode[]): DocNode => ({ type: 'doc', content: [{ type: 'title', content: words(title ? [title] : []) }, ...content] });
+
+/**
+ * What is in a card, with one line for each line of its text, and what is inside of something further to the right.
+ * It looks like Markdown. ▸ is a folded toggle, ▾ an open one, and [[…]] a link with its own name, or else the ID of the card.
+ */
+function outline(nodes: DocNode[], indent = ''): string[] {
+  const inside = (mark: string, content: DocNode[]) => outline(content, `${indent}  `).map((line, i) => (i ? line : `${indent}${mark} ${line.trimStart()}`));
+  return nodes.flatMap(({ type, attrs, content = [] }) => {
+    switch (type) {
+      case 'toggle': return inside(attrs!.folded ? '▸' : '▾', content);
+      case 'blockquote': return inside('>', content);
+      case 'bulletList': return content.flatMap((item) => inside('-', item.content!));
+      case 'orderedList': return content.flatMap((item, i) => inside(`${Number(attrs!.start) + i}.`, item.content!));
+      case 'taskList': return content.flatMap((item) => inside(item.attrs!.checked ? '[x]' : '[ ]', item.content!));
+      case 'horizontalRule': return [`${indent}---`];
+    }
+    const before = type === 'heading' ? `${'#'.repeat(Number(attrs!.level))} ` : type === 'codeBlock' ? '{} ' : '';
+    return [indent + before + content.map(outlineWords).join('')];
+  });
+}
+function outlineWords({ type, attrs, text = '', marks = [] }: DocNode): string {
+  if (type === 'cardLink') return `[[${attrs!.name ?? attrs!.cardId}]]`;
+  return marks.reduce((all, mark) => {
+    if (mark.type === 'link') return `[${all}](${mark.attrs!.href})`;
+    const sign = { bold: '**', italic: '*' }[mark.type] ?? '';
+    return sign + all + sign;
+  }, text);
+}
 
 /** Checks that something is on the screen as a whole. */
 export async function expectOnScreen(what: Locator) {

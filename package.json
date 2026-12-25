@@ -13,7 +13,7 @@
     "build": "vite build",
     "mac": "node --disable-warning=ExperimentalWarning mac/app.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --test test/unit.test.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test 'test/*.test.ts'",
     "test:ui": "vite build --logLevel warn && playwright test",
     "look": "vite build --logLevel warn && playwright test look.test.ts --project webkit",
     "try": "node --disable-warning=ExperimentalWarning mac/try.ts",
