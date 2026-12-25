@@ -10,6 +10,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { startAssistant } from '../test/assistant.ts';
 import { appOf } from './app.ts';
 
 const here = import.meta.dirname;
@@ -113,6 +114,10 @@ try {
   await gone('⌘Q');
   // Whatever happens to the app, its server can't stay behind: the next one to open would find its port taken.
   await open('again');
+  const assistant = await startAssistant(await fetch(`http://localhost:${port}/api/assistant`).then((r) => r.json()));
+  const found = await assistant.use('search_cards');
+  await assistant.close();
+  if (!found.includes('(card:')) throw new Problem(`An AI assistant can’t find the cards. It got this: ${found}`);
   process.kill(running()!, 'SIGKILL');
   await gone('a crash');
   await open('again');

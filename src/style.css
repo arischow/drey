@@ -311,6 +311,11 @@ main { position: relative; flex: 1; min-width: 0; }
 .settings .plain li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; }
 .settings .note { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .settings .path { overflow-wrap: anywhere; }
+.settings details { width: 100%; }
+.settings summary { width: fit-content; cursor: pointer; color: var(--muted); }
+.settings details > * + * { margin-top: 8px; }
+.copyable { display: flex; align-items: start; gap: 8px; width: 100%; padding: 8px 8px 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.copyable pre { flex: 1; min-width: 0; margin: 4px 0; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 1000px) { .panel-side { position: absolute; inset: 0 0 0 auto; width: min(400px, 100%); z-index: 10; box-shadow: var(--float); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

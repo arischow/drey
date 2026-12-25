@@ -2,7 +2,7 @@ import type { Edge, Node, NodeChangeset, EdgeChangeset, XYPosition } from '@xyfl
 import { create } from 'zustand';
 import { emptyDoc, isBlank, linkText, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import { CARD_WIDTH, freeSpot } from '../shared/layout.ts';
-import type { Board, Card, CardSummary, Color, DocNode, Layout, LinkedCard, Side, TrashItem } from '../shared/types.ts';
+import type { Board, BoardContents, Card, CardSummary, Color, DocNode, Layout, LinkedCard, Side, TrashItem } from '../shared/types.ts';
 import { api, ApiError } from './api.ts';
 import { Saver, type SaveState } from './saver.ts';
 
@@ -190,7 +190,7 @@ function saveLayout() {
       refreshLibrary();
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error;
-      toast('This board was changed in another window. Showing the latest version.');
+      toast('This board was changed somewhere else. Showing the latest version.');
       await loadBoard(boardId);
     }
   });
@@ -217,7 +217,7 @@ function saveCard(cardId: string) {
       // Whoever deleted it didn't know about these words.
       await saveCopy(cardId);
       forget(cardId);
-      toast('This card was deleted in another window. Your version is saved as a separate card.');
+      toast('This card was deleted somewhere else. Your version is saved as a separate card.');
       // This may open another board, which waits for every save to finish, also this one.
       void reloadLists();
     }
@@ -245,7 +245,7 @@ async function resolveConflict(cardId: string) {
   unsaved.delete(cardId);
   if (JSON.stringify(latest.doc) !== JSON.stringify(get().cards[cardId].doc)) {
     await saveCopy(cardId);
-    toast('This card was also edited in another window. Your version is saved as a separate card.');
+    toast('This card was also edited somewhere else. Your version is saved as a separate card.');
   }
   replaceCard(latest);
   refreshLibrary();
@@ -305,8 +305,7 @@ export function showMore() {
 
 const HASHES = { cards: '#cards', trash: '#trash' };
 
-async function loadBoard(boardId: string) {
-  const contents = await api.board(boardId);
+function takeBoard(contents: BoardContents) {
   set((s) => {
     const cards = { ...s.cards };
     const epochs = { ...s.epochs };
@@ -317,11 +316,28 @@ async function loadBoard(boardId: string) {
     }
     return { cards, epochs };
   });
-  set((s) => ({
-    board: contents.board, past: [], future: [], editingEdge: null,
-    editing: s.editing?.place === 'panel' ? s.editing : null,
-    ...fromLayout(contents, s.board?.id === boardId ? s.nodes : []),
-  }));
+  set((s) => {
+    const again = s.board?.id === contents.board.id;
+    const { nodes, edges } = fromLayout(contents, again ? s.nodes : []);
+    const same = again && comparable(toLayout(nodes, edges)) === comparable(snapshot());
+    return {
+      board: contents.board,
+      // An older layout would undo what was changed somewhere else too.
+      ...(!same && { nodes, edges, past: [], future: [] }),
+      editingEdge: edges.some((e) => e.id === s.editingEdge) ? s.editingEdge : null,
+      editing: s.editing?.place === 'board' && !nodes.some((n) => n.type === 'card' && n.data.cardId === s.editing?.cardId) ? null : s.editing,
+    };
+  });
+}
+const loadBoard = async (boardId: string) => takeBoard(await api.board(boardId));
+
+/** Shows what was changed on the open board somewhere else. Returns whether it could, which has to wait while the user is changing the board too. */
+async function followBoard(boardId: string): Promise<boolean> {
+  const ready = () => get().board?.id === boardId && !saver.isDirty(`layout:${boardId}`) && !before;
+  const contents = ready() && await api.board(boardId).catch(() => undefined);
+  if (!contents || !ready()) return false;
+  takeBoard(contents);
+  return true;
 }
 
 export async function openBoard(boardId: string, focusCardId: string | null = null) {
@@ -351,7 +367,10 @@ export function openPage(page: 'cards' | 'trash') {
 }
 
 export async function start() {
-  const lists = await attempt(() => Promise.all([api.boards(), api.linkedCards(), api.trash()]));
+  const lists = await attempt(async () => {
+    seen = await api.version();
+    return Promise.all([api.boards(), api.linkedCards(), api.trash()]);
+  });
   if (!lists) return;
   const [boards, linked, trash] = lists;
   set({ boards, linked: byId(linked), trash });
@@ -372,8 +391,8 @@ otherTabs.onmessage = async ({ data }) => {
   const s = get();
   if (data.type === 'card') {
     await followCard(data.id);
-  } else if (data.type === 'board' && s.board?.id === data.id && !saver.isDirty(`layout:${data.id}`)) {
-    await loadBoard(data.id).catch(() => undefined);
+  } else if (data.type === 'board' && s.board?.id === data.id) {
+    await followBoard(data.id);
   } else if (data.type === 'lists') {
     await reloadLists();
   }
@@ -391,25 +410,47 @@ async function followCard(cardId: string) {
     return;
   }
   if (panelCardId === cardId || editing?.cardId === cardId) {
-    toast('This card was deleted in another window. If it’s still in the trash, you can restore it there.');
+    toast('This card was deleted somewhere else. If it’s still in the trash, you can restore it there.');
   }
   forget(cardId);
 }
 
-async function reloadLists() {
+/** Returns whether everything is up to date after it. */
+async function reloadLists(): Promise<boolean> {
   refreshLibrary(0);
   const lists = await Promise.all([api.boards(), api.trash()]).catch(() => undefined);
-  if (!lists) return;
+  if (!lists) return false;
   const [boards, trash] = lists;
   set({ boards, trash });
   const { board } = get();
-  if (board && boards.some((b) => b.id === board.id)) {
-    if (!saver.isDirty(`layout:${board.id}`)) await loadBoard(board.id).catch(() => undefined);
-  } else {
-    set({ board: null, nodes: [], edges: [], past: [], future: [] });
-    if (boards[0] && get().page === 'board') await openBoard(boards[0].id);
+  if (board && boards.some((b) => b.id === board.id)) return followBoard(board.id);
+  set({ board: null, nodes: [], edges: [], past: [], future: [] });
+  if (boards[0] && get().page === 'board') await openBoard(boards[0].id);
+  return true;
+}
+
+/** The version of the data that this window shows. */
+let seen = '';
+let looking = false;
+/** Takes over what another program changed, such as an AI assistant. */
+async function followOthers() {
+  if (looking || document.hidden || !get().loaded) return;
+  looking = true;
+  try {
+    const version = await api.version();
+    if (version === seen) return;
+    const revs = new Map((await api.cards('')).map((c) => [c.id, c.rev]));
+    await Promise.all(Object.values(get().cards).filter((c) => revs.get(c.id) !== c.rev).map((c) => followCard(c.id)));
+    // What has to wait gets its turn the next time.
+    if (await reloadLists()) seen = version;
+  } catch {
+    // drey isn't responding. That only matters when there is something to save, and then the page says so.
+  } finally {
+    looking = false;
   }
 }
+setInterval(() => void followOthers(), 2000);
+document.addEventListener('visibilitychange', () => void followOthers());
 
 const flushOnLeave = () => void saver.flush();
 document.addEventListener('visibilitychange', () => document.hidden && flushOnLeave());

@@ -46,6 +46,21 @@ Drag on empty space to select, and scroll with two fingers to move around. Hold 
 
 Browser extensions that take over the keyboard, such as Vimium, get plain keys like N first. Exclude `localhost:4417` in the extension to use them here.
 
+## AI assistants
+
+An assistant such as Claude can work with your cards over [MCP](https://modelcontextprotocol.io). Settings has the command that connects Claude Code, and the settings for other apps. After that, you can ask it things like:
+
+- “What do I have in drey about sleep? What's missing?”
+- “Make cards from this article and put them on a new board, connected.”
+- “Add what we just found out to my card about spacing.”
+
+It can search and read cards and boards, write and change cards, make boards, and put cards on them with connections. New cards go next to what they are connected to, and nothing that's there moves. It can move cards to the trash, but not delete them for good, and it can't move things on a board or take them off.
+
+- drey doesn't have to be open, but it has to have been opened once. If a board is open, changes show up on it after a moment.
+- **What an assistant reads is sent to the company that runs it.** drey itself still sends nothing anywhere.
+- An assistant's changes to a card can't be undone. If one has to be, it may still be right in a [backup](#your-data). drey makes the one for the day before an assistant changes anything, if it isn't there yet.
+- The command has the places of drey, of Node and of your data in it. If one of them changes, connect it again.
+
 ## Your data
 
 Everything is in `data/drey.db`, an SQLite database. Git ignores the `data` folder. Set `DREY_DATA` to keep it somewhere else, and `PORT` to use another port.
@@ -104,6 +119,7 @@ GitHub runs all of these tests, and those of the Mac app, for every pull request
 `pnpm ship` asks GitHub about the last commit on `main`, with [`gh`](https://cli.github.com), and waits if the checks are still running. It installs nothing unless they passed. If GitHub can't check it, for example because it has no Mac available, `pnpm ship --here` runs the same checks on this Mac instead, and takes this folder as it is, even what isn't committed. Claude Code runs `pnpm ship` in the background whenever it finishes something (`.claude/settings.json`). See [`mac/README.md`](mac/README.md) for more about the app.
 
 - `server/`: the database (`store.ts`) and a small HTTP API that only this computer can reach
+- `server/mcp.ts`: what AI assistants use. `cardText.ts` turns their Markdown into cards and back
 - `shared/`: types, Markdown and export, used by both sides
 - `src/`: the React app. `store.ts` holds its state and saving
 - `test/ui/`: the page tests. `drey.ts` has what they share

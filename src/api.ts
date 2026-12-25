@@ -1,4 +1,4 @@
-import type { BackupInfo, Board, BoardContents, Card, CardSummary, DocNode, Layout, LinkedCard, TrashItem } from '../shared/types.ts';
+import type { BackupInfo, Board, BoardContents, Card, CardSummary, DocNode, Layout, LinkedCard, Program, TrashItem } from '../shared/types.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -41,11 +41,15 @@ export const api = {
   renameBoard: (id: string, name: string) => call<Board>('PATCH', `boards/${id}`, { name }),
   deleteBoard: (id: string) => call('DELETE', `boards/${id}`),
   saveLayout: (id: string, rev: number, layout: Layout) => call<Board>('PUT', `boards/${id}/layout`, { rev, ...layout }),
+  /** Changes when something other than this server changed the data. */
+  version: () => call<string>('GET', 'version'),
   trash: () => call<TrashItem[]>('GET', 'trash'),
   /** Answers with the cards that changed because they link to a deleted one. */
   deleteForGood: (items: Pick<TrashItem, 'kind' | 'id'>[]) =>
     call<{ changed: string[] }>('DELETE', 'trash', { items: items.map(({ kind, id }) => ({ kind, id })) }),
   restore: (item: Pick<TrashItem, 'kind' | 'id'>) => call('POST', `trash/${item.id}/restore`, { kind: item.kind }),
+  /** What an AI assistant uses to get to the cards. */
+  assistant: () => call<Program>('GET', 'assistant'),
   backups: () => call<BackupInfo>('GET', 'backups'),
   backupNow: () => call<BackupInfo>('POST', 'backups', {}),
 };

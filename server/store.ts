@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { bodyText, isBlank, linkedIds, mapLinks, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
@@ -104,13 +104,18 @@ export class Store {
   readonly isNew: boolean;
   readonly backupFolder: string;
 
-  constructor(dataFolder: string) {
+  /** With `guest`, it only opens data that drey itself has made ready, because an older drey may have it open right now. */
+  constructor(dataFolder: string, { guest = false } = {}) {
+    const file = join(dataFolder, 'drey.db');
+    const notReady = `Open drey once first, so that it can get its data ready. It’s expected in ${dataFolder}.`;
+    if (guest && !existsSync(file)) throw new Error(notReady);
     this.backupFolder = join(dataFolder, 'backups');
     mkdirSync(this.backupFolder, { recursive: true });
-    this.db = new DatabaseSync(join(dataFolder, 'drey.db'));
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+    this.db = new DatabaseSync(file);
+    this.db.exec('PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;');
     const version = this.db.prepare('PRAGMA user_version').get()!.user_version as number;
     if (version > SCHEMA_VERSION) throw new Error('This data was saved by a newer version of drey.');
+    if (guest && version < SCHEMA_VERSION) throw new Error(notReady);
     this.isNew = version === 0;
     if (this.isNew) {
       this.transaction(() => {
@@ -128,6 +133,12 @@ export class Store {
 
   close() {
     this.db.close();
+  }
+
+  private readonly opened = Date.now();
+  /** Changes when another program, such as server/mcp.ts, has changed something. */
+  version(): string {
+    return `${this.opened}-${this.get('PRAGMA data_version')!.data_version}`;
   }
 
   private all(sql: string, ...args: SQLInputValue[]) { return this.db.prepare(sql).all(...args) as Row[]; }
@@ -528,7 +539,7 @@ export class Store {
 export const localDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-function snippet(body: string, terms: string[]): string {
+export function snippet(body: string, terms: string[]): string {
   const flat = body.replace(/\s+/g, ' ');
   const hits = terms.map((t) => flat.toLowerCase().indexOf(t.toLowerCase())).filter((i) => i >= 0);
   const start = hits.length ? Math.max(0, Math.min(...hits) - 30) : 0;

@@ -1,5 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { madeId, startAssistant } from '../assistant.ts';
 import { doc, expect, expectOnScreen, heading, paragraph, test, type Drey } from './drey.ts';
 
 // Takes a picture of every main part of drey, light and dark, for someone to look at. No test can tell whether something looks good.
@@ -147,6 +148,27 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
   settings: async (drey) => {
     await drey.button('Settings').click();
     await expect(drey.page.locator('dialog.settings li').first()).toBeVisible();
+  },
+  'settings for assistants': async (drey) => {
+    await drey.button('Settings').click();
+    await drey.page.getByText('Other apps').click();
+    await drey.page.getByLabel('MCP settings for other apps').scrollIntoViewIfNeeded();
+  },
+  'cards from an assistant': async (drey) => {
+    const assistant = await startAssistant(await drey.api('assistant'));
+    const make = async (title: string, text: string) => madeId(await assistant.use('create_card', { title, text }));
+    const why = await make('Why sleep matters for learning', 'What we learn gets **stronger** while we sleep.\n\n- Deep sleep keeps facts\n- Dreams keep skills\n\n> Sleep on it.');
+    const naps = await make('Naps', '20 minutes are enough.');
+    const nights = await make('A whole night', '一整晚的睡眠对记忆很重要，因为大脑会在这段时间里整理白天学到的东西，并且把它们和以前知道的联系起来。\n\n1. Go to bed at the same time\n2. No screens\n\n```js\nsleep(8 * 60 * 60 * 1000);\n```');
+    const question = await make('How much is too much?', '- [ ] Look for a study that says more than “it depends on the person”\n- [x] Ask at the library\n\n<details open>\n<summary>What I think</summary>\n\nMore than ten hours.\n\n</details>');
+    const board = madeId(await assistant.use('create_board', { name: 'Sleep' }));
+    await assistant.use('add_to_board', {
+      board_id: board, card_ids: [why, naps, nights, question],
+      connections: [{ from: why, to: naps, label: 'so even' }, { from: why, to: nights, label: 'most of all' }, { from: nights, to: question }],
+    });
+    await assistant.close();
+    await drey.button(/^Sleep$/, drey.page.locator('.sidebar')).click();
+    await expect(drey.cards).toHaveCount(4);
   },
 };
 

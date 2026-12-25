@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, resolve } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { buildExport } from '../shared/export.ts';
+import type { Program } from '../shared/types.ts';
 import { seed } from './seed.ts';
 import { HttpError, localDate, Store } from './store.ts';
 
@@ -14,6 +15,12 @@ const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 
 const store = new Store(dataFolder);
 if (store.isNew && !process.env.DREY_EMPTY) seed(store);
+
+/** What the app of an AI assistant has to run. In the Mac app, that's a single file with its packages in it (mac/build.sh). */
+function assistantProgram(): Program {
+  const script = ['mcp.js', 'mcp.ts'].map((file) => join(import.meta.dirname, file)).find((file) => existsSync(file))!;
+  return { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', script], env: { DREY_DATA: dataFolder } };
+}
 
 async function readJson(req: IncomingMessage): Promise<any> {
   const chunks: Buffer[] = [];
@@ -55,9 +62,11 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     case 'PATCH boards/:id': return send(store.renameBoard(itemId, body));
     case 'PUT boards/:id/layout': return send(store.saveLayout(itemId, body));
     case 'DELETE boards/:id': return send(store.deleteBoard(itemId));
+    case 'GET version': return send(store.version());
     case 'GET trash': return send(store.trash());
     case 'DELETE trash': return send(store.deleteForGood(body));
     case 'POST trash/:id/restore': return send(store.restore(body.kind, itemId));
+    case 'GET assistant': return send(assistantProgram());
     case 'GET backups': return send(store.backups());
     case 'POST backups': store.backupNow(); return send(store.backups());
     case 'GET export': {

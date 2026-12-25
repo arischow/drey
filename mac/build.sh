@@ -26,6 +26,10 @@ cp -R dist server shared package.json "$code"
 cp mac/server.ts "$code/mac"
 # The only package the server needs. The page's packages are already in dist.
 cp -RL node_modules/fflate "$code/node_modules"
+# What AI assistants use is one file with its packages in it.
+pnpm exec vite build --ssr server/mcp.ts --outDir mac/build/mcp --logLevel warn
+cp mac/build/mcp/mcp.js "$code/server"
+rm "$code/server/mcp.ts" "$code/server/cardText.ts"
 
 # Apps opened from the Dock know nothing about your terminal's settings, so the app has to remember these.
 plist="$app/Contents/Info.plist"

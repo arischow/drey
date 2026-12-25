@@ -6,7 +6,7 @@ type MarkName = (typeof MARK_ORDER)[number];
 interface ActiveMark { name: MarkName; href: string }
 
 const escapeText = (s: string) =>
-  s.replace(/[\\`*_[\]<]/g, '\\$&').replace(/~~/g, '\\~\\~').replace(/&(?=#?\w+;)/g, '\\&');
+  s.replace(/[\\`*_[\]<]/g, '\\$&').replace(/~~+|^~|~$/g, (all) => all.replaceAll('~', '\\~')).replace(/&(?=#?\w+;)/g, '\\&');
 
 /** Escapes characters that would only be special at the start of a line. */
 const escapeLineStart = (s: string) =>
@@ -42,7 +42,8 @@ function inline(nodes: DocNode[] = []): string {
     for (const m of active.slice(shared).reverse()) out += close(m);
     out += space;
     space = '';
-    for (const m of next.slice(shared)) out += open(m);
+    // With a ! right in front of it, a link would be an image.
+    for (const m of next.slice(shared)) out = (m.name === 'link' ? out.replace(/!$/, '\\!') : out) + open(m);
     active = next;
   };
 
@@ -67,20 +68,23 @@ function inline(nodes: DocNode[] = []): string {
     space = trail;
   }
   switchTo([]);
-  return out.trimEnd();
+  return out.replace(/(\\\n|\s)+$/, '');
 }
 
 const indent = (text: string, first: string, rest: string) =>
   text.split('\n').map((line, i) => (i === 0 ? first + line : line ? rest + line : line)).join('\n');
 
 function listItem(item: DocNode, marker: string): string {
-  const [head, ...tail] = withoutToggles(item.content ?? []);
+  let [head, ...tail] = withoutToggles(item.content ?? []);
   const pad = ' '.repeat(marker.length);
   const prefix = item.type === 'taskItem' ? `[${item.attrs?.checked ? 'x' : ' '}] ` : '';
+  // An item can't start with an empty line, or what follows it wouldn't belong to the item any more.
+  if (!prefix && tail.length && !block(head)) [head, ...tail] = tail;
   let text = prefix + (head ? block(head) : '');
   for (const child of tail) {
     const body = block(child);
-    if (body) text += (/List$/.test(child.type) ? '\n' : '\n\n') + body;
+    // A list can follow text without an empty line, but only if it starts with 1 and has something in its first item.
+    if (body) text += (/^(-|1\.) ./.test(body) ? '\n' : '\n\n') + body;
   }
   return indent(text, marker, pad).trimEnd();
 }
@@ -109,6 +113,13 @@ function block(node: DocNode): string {
     }
     case 'horizontalRule':
       return '---';
+    // A toggle the way an assistant gets it, see server/cardText.ts.
+    case 'details': {
+      const [line, ...inside] = children;
+      const tag = line.type === 'heading' ? `h${line.attrs?.level ?? 1}` : '';
+      const summary = tag ? `<${tag}>${inline(line.content)}</${tag}>` : inline(line.content);
+      return [`<details${node.attrs?.folded ? '' : ' open'}>\n<summary>${summary}</summary>`, blocks(inside), '</details>'].filter(Boolean).join('\n\n');
+    }
     default:
       return children.length ? blocks(children) : escapeText(node.text ?? '');
   }
