@@ -16,9 +16,9 @@ export default defineConfig({
   outputDir: 'test-results/tests',
   fullyParallel: true,
   forbidOnly: true,
-  // GitHub's Intel Macs are several times slower than a Mac of today.
+  // GitHub's Intel Macs are several times slower than a Mac of today, most of all in their first minutes.
   timeout: process.env.CI ? 60_000 : 20_000,
-  expect: { timeout: 5_000 },
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   // On GitHub, every test gets a line in the log, and those that fail are shown next to the code.
   reporter: process.env.CI ? [['list'], ['github']] : 'line',
   use: { screenshot: 'only-on-failure', trace: 'retain-on-failure' },
