@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { doc, expect, expectOnScreen, paragraph, test, text, type Drey } from './drey.ts';
+import { doc, expect, expectOnScreen, heading, paragraph, test, type Drey } from './drey.ts';
 
 // Takes a picture of every main part of drey, light and dark, for someone to look at. No test can tell whether something looks good.
 // `pnpm look` puts them into test-results/pictures, and `pnpm look -g settings` only takes the ones whose name has “settings” in it.
@@ -9,6 +9,8 @@ test.skip(({ browserName }) => browserName !== 'webkit', 'The Mac app shows its 
 // The newest of the made-up cards has everything in it that a card or a board can have.
 const folder = join(import.meta.dirname, '../old-data');
 test.use({ database: join(folder, readdirSync(folder).filter((file) => file.endsWith('.db')).sort().at(-1)!) });
+
+const LONG_TITLE = 'What spacing, testing and sleep have to do with each other, with forgetting, and with everything else there is to know';
 
 /** Goes to the card with links in it, and shows it as large as it really is. */
 async function closer(drey: Drey) {
@@ -62,15 +64,19 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
     await drey.button('Open at the side').click();
     await expect(drey.side).toBeVisible();
   },
-  'all cards': (drey) => drey.openGallery(),
+  'all cards': async (drey) => {
+    await drey.make('long-title', doc(LONG_TITLE, heading(1, 'A heading')));
+    await drey.openGallery();
+    await expect(drey.tile(LONG_TITLE).getByText('A heading')).toBeVisible();
+  },
   'all cards without a board': async (drey) => {
-    await drey.make('empty', doc([]));
+    await drey.make('empty', doc(''));
     await drey.openGallery();
     await drey.button(/^Not on a board/).click();
     await expect(drey.page.locator('.tile')).toHaveCount(2);
   },
   'all cards in a small window': async (drey) => {
-    await drey.make('empty', doc([]));
+    await drey.make('empty', doc(''));
     await drey.openGallery();
     await drey.page.setViewportSize({ width: 640, height: 420 });
   },
@@ -101,7 +107,7 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
     await drey.api('cards/long', 'DELETE');
     await drey.api('cards/untitled', 'DELETE');
     await drey.api('boards/second', 'DELETE');
-    await drey.make('long-title', doc([text('What spacing, testing and sleep have to do with each other, with forgetting, and with everything else there is to know')], paragraph(text('Short.'))));
+    await drey.make('long-title', doc(LONG_TITLE, paragraph('Short.')));
     await drey.api('cards/long-title', 'DELETE');
     await drey.page.reload();
     await drey.openTrash();
@@ -114,13 +120,13 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
   'trash with nothing in it': async (drey) => {
     await drey.openTrash();
     await drey.button('Empty trash').click();
-    await drey.button('Delete for good', drey.page.locator('dialog.confirm')).click();
+    await drey.button('Delete for good', drey.question).click();
     await expect(drey.page.locator('.empty')).toBeVisible();
   },
   'deleting for good': async (drey) => {
     await drey.openTrash();
     await drey.button('Empty trash').click();
-    await expectOnScreen(drey.page.locator('dialog.confirm'));
+    await expectOnScreen(drey.question);
   },
   settings: async (drey) => {
     await drey.button('Settings').click();

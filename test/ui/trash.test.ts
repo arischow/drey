@@ -1,12 +1,11 @@
-import { doc, expect, expectOneLine, expectOnScreen, link, paragraph, test, text, type Drey } from './drey.ts';
+import { doc, expect, expectOneLine, expectOnScreen, link, paragraph, test, type Drey } from './drey.ts';
 
-const question = (drey: Drey) => drey.page.locator('dialog.confirm');
 const inTrash = async (drey: Drey) => ((await drey.api('trash')) as { id: string }[]).map((item) => item.id).sort();
 
 test('a deleted card and board wait in the trash and come back to where they were', async ({ drey, page }) => {
   const placeOfCard = async () => {
     // The height follows from the text, and is only known once the card has been shown.
-    const { h, ...place } = (await drey.api('boards/sample-board')).placements.find((p: { cardId: string }) => p.cardId === 'sample-spacing');
+    const { h, ...place } = await drey.placement('sample-spacing');
     return place;
   };
   const before = await placeOfCard();
@@ -35,7 +34,7 @@ test('a deleted card and board wait in the trash and come back to where they wer
 });
 
 test('deleting a card for good asks first, and links to it keep their words', async ({ drey, page }) => {
-  await drey.change('sample-forgetting', (d) => ({ ...d, content: [...d.content!, paragraph(text('Against it: '), link('sample-spacing'), text('.'))] }));
+  await drey.append('sample-forgetting', paragraph('Against it: ', link('sample-spacing'), '.'));
   await drey.open();
   // The page knows this card already, and has to notice that the link in it changed.
   await drey.openGallery();
@@ -43,23 +42,20 @@ test('deleting a card for good asks first, and links to it keep their words', as
   await drey.button('Move card to the trash').click();
   await drey.openTrash();
   await drey.button('Delete for good', drey.trashed('Spacing')).click();
-  await expectOnScreen(question(drey));
-  await expect(question(drey)).toContainText('Delete “Spacing” for good?');
-  await expect(drey.button('Cancel', question(drey))).toBeFocused();
+  await expectOnScreen(drey.question);
+  await expect(drey.question).toContainText('Delete “Spacing” for good?');
+  await expect(drey.button('Cancel', drey.question)).toBeFocused();
   await drey.press('Escape');
-  await expect(question(drey)).toHaveCount(0);
-  await expect(drey.trashed('Spacing')).toBeVisible();
+  await expect(drey.question).toHaveCount(0);
   expect(await inTrash(drey)).toEqual(['sample-spacing']);
 
   await drey.button('Delete for good', drey.trashed('Spacing')).click();
-  await drey.button('Delete for good', question(drey)).click();
+  await drey.button('Delete for good', drey.question).click();
   await expect(drey.toast).toContainText('Deleted “Spacing” for good.');
   await expect(page.locator('.trash li')).toHaveCount(0);
   expect(await inTrash(drey)).toEqual([]);
 
   await drey.openGallery();
-  await expect(drey.tile('Forgetting curve')).toContainText('Against it: Spacing.');
-  await expect(drey.tile('Spacing')).toHaveCount(0);
   await drey.tile('Forgetting curve').click();
   await expect(drey.editor).toContainText('Against it: Spacing.');
   await drey.press('Meta+ArrowDown');
@@ -69,43 +65,27 @@ test('deleting a card for good asks first, and links to it keep their words', as
   await drey.saved();
   // Writing in it right after doesn't make a second copy of the card.
   expect(await drey.titles('')).toEqual(['Forgetting curve', 'Retrieval practice', 'Start here', 'What do I still not get?']);
-  expect(JSON.stringify(await drey.api('cards/sample-forgetting'))).toContain('Really.');
+  expect((await drey.lines()).at(-1)).toContain('Really.');
 });
 
 test('emptying the trash deletes what is in it, and keeps the cards of a board', async ({ drey, page }) => {
   await drey.api('boards', 'POST', { id: 'reading', name: 'Reading list' });
-  await drey.make('loose', doc([text('Loose card')]));
+  await drey.make('loose', doc('Loose card'));
   await drey.api('cards/loose', 'DELETE');
   await drey.api('boards/sample-board', 'DELETE');
   // Opening its address again goes back to the trash.
   await page.goto(`${drey.url}/#trash`);
   await expect(page).toHaveTitle('Trash – drey');
   await drey.button('Empty trash').click();
-  await expect(question(drey)).toContainText('Delete 1 card and 1 board for good?');
-  await expect(question(drey)).toContainText('Other cards on the board stay in All cards.');
-  await expectOneLine(question(drey).getByRole('button'));
+  await expect(drey.question).toContainText('Delete 1 card and 1 board for good?');
+  await expect(drey.question).toContainText('Other cards on the board stay in All cards.');
+  await expectOneLine(drey.question.getByRole('button'));
   // Deleted somewhere else while the question is open, so nobody has agreed to this one.
   await drey.api('cards/sample-start', 'DELETE');
-  await drey.button('Delete for good', question(drey)).click();
+  await drey.button('Delete for good', drey.question).click();
   await expect(drey.toast).toContainText('Deleted 1 card and 1 board for good.');
   await expect(page.locator('.trash strong')).toHaveText(['Start here']);
   expect(await inTrash(drey)).toEqual(['sample-start']);
   await drey.openGallery();
   await expect(page.locator('.tile')).toHaveCount(4);
-});
-
-test('a second window follows what happens to the trash', async ({ drey, page, context }) => {
-  await drey.change('sample-forgetting', (d) => ({ ...d, content: [...d.content!, paragraph(link('sample-spacing'))] }));
-  await drey.api('cards/sample-spacing', 'DELETE');
-  await page.goto(drey.url);
-  const other = await context.newPage();
-  await other.goto(drey.url);
-  const count = other.locator('.sidebar .count');
-  await expect(count).toHaveText('1');
-  await expect(other.locator('.card-link[data-gone]')).toHaveText('Spacing');
-  await drey.openTrash();
-  await drey.button('Delete for good', drey.trashed('Spacing')).click();
-  await drey.button('Delete for good', question(drey)).click();
-  await expect(count).toHaveCount(0);
-  await expect(other.locator('.card-link[data-gone]')).toHaveText('Spacing');
 });

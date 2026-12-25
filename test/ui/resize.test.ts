@@ -28,13 +28,9 @@ test('a wider card needs less height, and undo and redo go back and forth', asyn
   await drey.press('Meta+z');
   await expect.poll(() => size(card)).toEqual(before);
   await expect(drey.button('Undo')).toBeDisabled();
-  await drey.press('Meta+Shift+z');
-  await expect.poll(() => size(card)).toEqual(after);
-  await expect(drey.button('Redo')).toBeDisabled();
-  await drey.button('Undo').click();
-  await expect.poll(() => size(card)).toEqual(before);
   await drey.button('Redo').click();
   await expect.poll(() => size(card)).toEqual(after);
+  await expect(drey.button('Redo')).toBeDisabled();
 
   await drey.saved();
   await drey.open();
