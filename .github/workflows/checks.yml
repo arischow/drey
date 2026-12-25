@@ -1,4 +1,5 @@
-# Checks every pull request and everything that gets to main. `pnpm ship` only installs a version that passed here (mac/ship.ts).
+# Checks every pull request and everything that gets to main. `pnpm ship` only installs a version that passed here.
+# `pnpm ship --here` does the same checks on your own Mac, so a new one belongs there too (mac/ship.ts).
 name: Checks
 
 on:

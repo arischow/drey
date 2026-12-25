@@ -101,7 +101,7 @@ The page tests need Google Chrome, and WebKit from `pnpm exec playwright install
 
 GitHub runs all of these tests, and those of the Mac app, for every pull request and every commit on `main` (`.github/workflows/checks.yml`). When a page test fails there, its screenshot and recording are at the bottom of the page of that run.
 
-`pnpm ship` asks GitHub about the last commit on `main`, with [`gh`](https://cli.github.com), and waits if the checks are still running. It installs nothing unless they passed. Claude Code runs it in the background whenever it finishes something (`.claude/settings.json`). See [`mac/README.md`](mac/README.md) for more about the app.
+`pnpm ship` asks GitHub about the last commit on `main`, with [`gh`](https://cli.github.com), and waits if the checks are still running. It installs nothing unless they passed. If GitHub can't check it, for example because it has no Mac available, `pnpm ship --here` runs the same checks on this Mac instead, and takes this folder as it is, even what isn't committed. Claude Code runs `pnpm ship` in the background whenever it finishes something (`.claude/settings.json`). See [`mac/README.md`](mac/README.md) for more about the app.
 
 - `server/`: the database (`store.ts`) and a small HTTP API that only this computer can reach
 - `shared/`: types, Markdown and export, used by both sides

@@ -10,7 +10,7 @@ Needs macOS 14.5 or newer, Xcode, and [`gh`](https://cli.github.com).
 pnpm ship
 ```
 
-On `main`, this waits until GitHub's checks of the last commit passed, makes `mac/build/Drey.app` and copies it into `/Applications`. What isn't committed and pushed doesn't get installed. If Drey is open, it stays open, and you get the new version the next time you open it. `pnpm mac` only makes the app, without installing it.
+On `main`, this waits until GitHub's checks of the last commit passed, makes `mac/build/Drey.app` and copies it into `/Applications`. What isn't committed and pushed doesn't get installed. `pnpm ship --here` doesn't ask GitHub: it runs all checks on this Mac, and installs what's in the folder if they pass. If Drey is open, it stays open, and you get the new version the next time you open it. `pnpm mac` only makes the app, without installing it.
 
 The app has its own copy of the code, so changes here don't reach it until you ship them. It still uses the Node you built it with, so run `pnpm ship` again after updating Node.
 
