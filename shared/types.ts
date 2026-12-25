@@ -104,6 +104,13 @@ export interface TrashItem {
   cards: number;
 }
 
+/** How to start a program. */
+export interface Program {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
 export interface BackupInfo {
   folder: string;
   files: { name: string; size: number; createdAt: number }[];

@@ -45,7 +45,7 @@ On a branch, and in a separate Git working tree, `pnpm ship` installs nothing.
 | `Sources/DreyKit/Server.swift` | Starts the Node server, watches it, and stops it |
 | `Sources/Drey/main.swift` | Only starts the app. The rest is in DreyKit so that the tests can reach it |
 | `server.ts` | Runs the normal server, and stops it if the app disappears |
-| `build.sh`, `Info.plist`, `icon.swift` | Put the app together |
+| `build.sh`, `Info.plist`, `icon.swift` | Put the app together. What AI assistants use (`server/mcp.ts`) becomes a single file, `mcp.js`, with its packages in it |
 | `app.ts` | Knows which app belongs to which branch and folder, and has it built |
 | `try.ts` | Opens the app of a branch |
 | `ship.ts` | Builds and installs the app of `main`, once GitHub has checked it |
@@ -67,6 +67,6 @@ The tests start real servers on ports 4480 to 4487 and 4491 to 4496, with tempor
 node mac/check.ts
 ```
 
-This uses the finished app, the one that `pnpm mac` built, on port 4497 with temporary data. It checks that the page appears in the window, tries the menus, quits with ⌘Q in the middle of writing, and checks that the words are there after opening the app again. It also makes the app crash, and quits it from the Dock. Each time, the server has to stop as well.
+This uses the finished app, the one that `pnpm mac` built, on port 4497 with temporary data. It checks that the page appears in the window, tries the menus, quits with ⌘Q in the middle of writing, and checks that the words are there after opening the app again. It looks for cards the way an AI assistant does, with the program in the app. It also makes the app crash, and quits it from the Dock. Each time, the server has to stop as well.
 
 You won't see any of it, because the window stays behind the desktop picture. `mac/build/window.png` shows what was in it. The check uses a copy of the app with its own identity, `local.drey.check`, so the settings of your own app stay as they are.

@@ -1,18 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BackupInfo } from '../shared/types.ts';
+import type { BackupInfo, Program } from '../shared/types.ts';
 import { api } from './api.ts';
 import { saveEverything } from './store.ts';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const size = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
+const quoted = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
+const forClaudeCode = ({ command, args, env }: Program) => [
+  'claude mcp add --scope user drey', ...Object.entries(env).map(([name, value]) => `-e ${quoted(`${name}=${value}`)}`), '--', ...[command, ...args].map(quoted),
+].join(' ');
+const forOthers = (program: Program) => JSON.stringify({ mcpServers: { drey: program } }, null, 2);
+
+/** Something to put into another program. */
+function Copyable({ text, label }: { text: string; label: string }) {
+  const code = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    const timer = copied && setTimeout(() => setCopied(false), 2000);
+    return () => { if (timer) clearTimeout(timer); };
+  }, [copied]);
+  return (
+    <div className="copyable">
+      <pre ref={code} tabIndex={0} aria-label={label}>{text}</pre>
+      <button type="button" className="button" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {
+        // Then it only takes a ⌘C.
+        getSelection()?.selectAllChildren(code.current!);
+      })}>{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
 export function Settings({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [backups, setBackups] = useState<BackupInfo>();
+  const [assistant, setAssistant] = useState<Program>();
   // The app's usual messages would be hidden behind this window.
   const [note, setNote] = useState('');
   useEffect(() => {
     dialog.current?.showModal();
+    void api.assistant().then(setAssistant, () => undefined);
     void saveEverything().then(async () => {
       setBackups(await api.backups());
     }).catch(() => setNote('Couldn’t load your backups. Check that drey is still running in your terminal.'));
@@ -40,6 +67,22 @@ export function Settings({ onClose }: { onClose: () => void }) {
           <h3>Export</h3>
           <p>Download everything as a zip: cards as Markdown and boards as JSON Canvas, with their layout and connections. Obsidian can open the unzipped folder.</p>
           <button type="button" className="button" onClick={() => void download()}>Export everything</button>
+        </section>
+
+        <section>
+          <h3>AI assistants</h3>
+          <p>An assistant such as Claude can search and read your cards, write new ones, and connect them on boards. It can also change cards and move them to the trash, but not delete them for good. What it reads goes to the company that runs it.</p>
+          {assistant && (
+            <>
+              <p>To let Claude Code do this, run this in your terminal:</p>
+              <Copyable label="Command for Claude Code" text={forClaudeCode(assistant)} />
+              <details>
+                <summary>Other apps</summary>
+                <p>Add this to the MCP settings of the app, and restart it:</p>
+                <Copyable label="MCP settings for other apps" text={forOthers(assistant)} />
+              </details>
+            </>
+          )}
         </section>
 
         <section>

@@ -5,7 +5,8 @@
 // The folder is where drey keeps its data. Cards that are already there stay as they are.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Color, Connection, DocNode, Layout, Side } from '../shared/types.ts';
+import { closestSides, type Box } from '../shared/layout.ts';
+import type { Color, Connection, DocNode, Layout } from '../shared/types.ts';
 import { HttpError, Store } from './store.ts';
 
 /** `All-Data.json` in the backup: a list for every kind of thing in Heptabase. */
@@ -21,7 +22,6 @@ export interface Imported {
 const COLORS: Record<string, Color> = { white: 0, red: 1, orange: 2, yellow: 3, green: 4, blue: 5, purple: 6 };
 // drey has no coloured words. Bold keeps them standing out.
 const MARKS: Record<string, string> = { strong: 'bold', em: 'italic', underline: 'underline', strike: 'strike', code: 'code', color: 'bold' };
-const SIDES: Record<Side, [number, number]> = { top: [0.5, 0], right: [1, 0.5], bottom: [0.5, 1], left: [0, 0.5] };
 
 const text = (value: string, marks: DocNode['marks'] = []): DocNode => ({ type: 'text', text: value, ...(marks.length && { marks }) });
 const node = (type: string, content: DocNode[], attrs?: DocNode['attrs']): DocNode => ({ type, ...(attrs && { attrs }), ...(content.length && { content }) });
@@ -168,6 +168,7 @@ export function convert(backup: Backup, boardName: string): Imported {
     // In drey the arrow is always at the target.
     const [source, target] = c.beginStyle === 'none' ? ends : ends.reverse();
     const [from, to] = [source, target].map(({ id }) => boxes.get(id) ?? unknown('a line to nowhere', board.name));
+    // Heptabase picks a side by itself when it says “auto”.
     const [sourceSide, targetSide] = closestSides(from, source.side, to, target.side);
     return { id: c.id, source: source.id, target: target.id, sourceSide, targetSide, label: plain(JSON.parse(c.description)) };
   });
@@ -184,17 +185,8 @@ export function convert(backup: Backup, boardName: string): Imported {
   return { board: { id: board.id, name: board.name }, cards, layout: { placements, groups, connections }, leftOut };
 }
 
-type Box = Pick<Layout['groups'][number], 'x' | 'y' | 'w' | 'h'>;
 const box = (b: any): Box => ({ x: b.x, y: b.y, w: b.width, h: b.height });
 const place = (p: any) => ({ id: p.id as string, ...box(p), fit: !!p.isAutoHeight, color: COLORS[p.color ?? 'white'] ?? unknown(p.color, 'A card') });
-
-/** Heptabase picks a side by itself when it says “auto”. Here it's the pair with the shortest way between them. */
-function closestSides(from: Box, fromSide: string, to: Box, toSide: string): [Side, Side] {
-  const options = (side: string) => (side === 'auto' ? Object.keys(SIDES) : [side]) as Side[];
-  const at = (b: Box, side: Side) => [b.x + b.w * SIDES[side][0], b.y + b.h * SIDES[side][1]];
-  const far = (a: Side, b: Side) => Math.hypot(at(from, a)[0] - at(to, b)[0], at(from, a)[1] - at(to, b)[1]);
-  return options(fromSide).flatMap((a) => options(toSide).map((b): [Side, Side] => [a, b])).reduce((best, next) => (far(...next) < far(...best) ? next : best));
-}
 
 /** Puts it all into drey. Returns how many cards were there already. */
 export function save(store: Store, { board, cards, layout }: Imported): number {

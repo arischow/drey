@@ -9,9 +9,9 @@ import { seed } from '../server/seed.ts';
 import { Store } from '../server/store.ts';
 import { bodyText, isBlank, linkText, titleLine, titleOf, type FindTitle } from '../shared/doc.ts';
 import { buildExport } from '../shared/export.ts';
-import { freeSpot, spotInView } from '../shared/layout.ts';
+import { extend, freeSpot, spotInView } from '../shared/layout.ts';
 import { docToMarkdown } from '../shared/markdown.ts';
-import type { DocNode } from '../shared/types.ts';
+import type { DocNode, Group, Placement } from '../shared/types.ts';
 import { contents, plain } from './old-data/contents.ts';
 import { doc, newFolder, newStore, p, t } from './store.ts';
 
@@ -22,6 +22,8 @@ const finder = (docs: Record<string, DocNode>): FindTitle => (cardId) => docs[ca
 const md = (...content: DocNode[]) => docToMarkdown(doc('T', ...content)).replace(/^# T\n\n/, '').trimEnd();
 const place = (id: string, cardId: string, extra = {}) => ({ id, cardId, x: 0, y: 0, w: 280, h: 100, fit: true, color: 0, ...extra });
 const connect = (id: string, source: string, target: string) => ({ id, source, target, sourceSide: 'right', targetSide: 'left', label: 'why' });
+type Box = { x: number; y: number; w: number; h: number };
+const apart = (a: Box, b: Box) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
 
 test('markdown: marks nest and never wrap spaces', () => {
   assert.equal(md(p(t('a ', 'bold'), t('b', 'bold', 'italic'), ' c')), '**a *b*** c');
@@ -368,8 +370,6 @@ test('export: links lead to the other file, and stay as plain text when there is
 });
 
 test('a new card goes to the middle of the view or close to it, and never covers anything', () => {
-  type Box = { x: number; y: number; w: number; h: number };
-  const apart = (a: Box, b: Box) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
   const view = { x: 1000, y: -500, w: 1200, h: 800 };
   assert.deepEqual(spotInView([], view), { x: 1460, y: -160 });
   const taken: Box[] = [{ x: 1460, y: -200, w: 280, h: 200 }];
@@ -389,6 +389,28 @@ test('a new card goes to the middle of the view or close to it, and never covers
     assert.ok([...layout.placements, ...layout.groups].every((other) => apart(box, other)), 'covers nothing');
     layout.placements.push(box);
   }
+});
+
+test('cards put on a board without looking at it go next to what they are connected to, and cover nothing', () => {
+  const here = [place('a', 'one', { h: 400 }), place('b', 'two', { x: 360 })] as Placement[];
+  const group: Group = { id: 'g', title: '', x: 330, y: -60, w: 340, h: 200, color: 0 };
+  let ids = 0;
+  const cards = ['up', 'down', 'after', 'beside', 'alone'].map((id) => ({ id, h: 200 }));
+  const links = [{ from: 'one', to: 'up' }, { from: 'one', to: 'down' }, { from: 'down', to: 'after' }, { from: 'two', to: 'beside' }];
+  const { placements, connections } = extend({ placements: here, groups: [group], connections: [] }, cards, links, () => `n${ids++}`);
+  assert.deepEqual(placements.slice(0, 2), here);
+  const at = Object.fromEntries(placements.map((p) => [p.cardId, p]));
+  assert.ok(at.up.x > 280 && at.down.x === at.up.x && at.after.x > at.down.x + 280 && at.beside.x > group.x + group.w);
+  assert.equal(connections.length, 4);
+  for (const p of placements.slice(2)) assert.ok([...placements, group].every((other) => other === p || apart(p, other)), p.cardId);
+});
+
+test('the connection to such a card doesn\'t run behind other cards', () => {
+  // To the right is only room far below, and from there the way back would be behind the card in between.
+  const here = [place('a', 'one', { y: 60 }), place('b', 'wall', { x: 330, y: -200, h: 700 }), place('c', 'under', { y: 300 })] as Placement[];
+  const { placements, connections } = extend({ placements: here, groups: [], connections: [] }, [{ id: 'new', h: 200 }], [{ from: 'one', to: 'new' }], () => 'n');
+  assert.deepEqual([placements[3].x, placements[3].y], [0, -220]);
+  assert.deepEqual([connections[0].sourceSide, connections[0].targetSide], ['top', 'bottom']);
 });
 
 test('backups: one a day, only after changes, old ones pruned, and they open', () => {
