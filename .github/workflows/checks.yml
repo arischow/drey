@@ -67,13 +67,17 @@ jobs:
           if-no-files-found: ignore
 
   page:
-    name: Page in ${{ matrix.browser }}
+    name: Page in ${{ matrix.browser }} (${{ matrix.part }})
     runs-on: macos-26-intel
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit, chrome]
+        # WebKit takes twice as long as Chrome there, so two Macs share its tests.
+        include:
+          - { browser: webkit, part: 1/2 }
+          - { browser: webkit, part: 2/2 }
+          - { browser: chrome, part: 1/1 }
     steps:
       - *checkout
       - *pnpm
@@ -82,12 +86,12 @@ jobs:
       # Chrome is already there.
       - run: pnpm exec playwright install webkit
         if: matrix.browser == 'webkit'
-      - run: pnpm test:ui --project ${{ matrix.browser }}
+      - run: pnpm test:ui --project ${{ matrix.browser }} --shard ${{ matrix.part }}
 
       # Screenshots and recordings of what failed.
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: page-${{ matrix.browser }}
+          name: page-${{ matrix.browser }}-${{ strategy.job-index }}
           path: test-results/tests
           if-no-files-found: ignore
