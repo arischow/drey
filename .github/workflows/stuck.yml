@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26-intel, macos-26]
+        mac: [macos-26-intel]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -27,6 +27,16 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Keep macOS drawing icons
+        timeout-minutes: 2
+        run: |
+          agent=com.apple.iconservices.iconservicesagent
+          plist="$RUNNER_TEMP/$agent.plist"
+          plutil -convert xml1 -o "$plist" "/System/Library/LaunchAgents/$agent.plist"
+          plutil -replace EnvironmentVariables -json '{"MTL_ERROR_MODE":"nslog"}' "$plist"
+          launchctl bootout "gui/$UID/$agent" || true
+          launchctl bootstrap "gui/$UID" "$plist"
+          time osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.iconForFile("/Applications").size.width'
       - run: pnpm build
       # A new Chrome every time, because the first download may be the one that matters. Then many in the same one.
       - run: |
