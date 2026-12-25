@@ -61,7 +61,7 @@ Help > Show Server Log opens the app's log, which has whatever the server printe
 swift test --package-path mac
 ```
 
-The tests start real servers on ports 4480 to 4486 and 4491 to 4496, with temporary data. They use the code in this project, or in the folder in `DREY_CODE`, which `pnpm ship` sets to the code inside the app it built.
+The tests start real servers on ports 4480 to 4487 and 4491 to 4496, with temporary data. They use the code in this project, or in the folder in `DREY_CODE`, which `pnpm ship` sets to the code inside the app it built.
 
 ```sh
 node mac/check.ts

@@ -38,19 +38,6 @@ struct AppTests {
         }
     }
 
-    @Test func newCardInAllCardsIsNotOnABoard() async throws {
-        try await withPage(port: 4494) { page, server in
-            page.press(".sidebar .row-main")
-            try await wait(for: "document.querySelector('.gallery .primary')", on: page)
-            page.press(".bottom-bar .primary, .gallery .primary")
-            try await wait(for: "document.querySelector('dialog[open]')", on: page)
-            page.press(".bottom-bar .primary, .gallery .primary")
-            #expect(await page.save())
-            #expect(try await count("cards", from: server) == 6)
-            #expect(try await get("boards/sample-board", from: server).components(separatedBy: "\"cardId\"").count - 1 == 5)
-        }
-    }
-
     @Test func pinchingZooms() async throws {
         try await withPage(port: 4495) { page, _ in
             let zoom = "new DOMMatrix(getComputedStyle(document.querySelector('.react-flow__viewport')).transform).a"
@@ -135,12 +122,6 @@ func wait(for condition: String, on page: Page) async throws {
 private func get(_ path: String, from server: Server) async throws -> String {
     let url = try #require(URL(string: "\(server.url)/api/\(path)"))
     return String(decoding: try await URLSession.shared.data(from: url).0, as: UTF8.self)
-}
-
-@MainActor
-private func count(_ path: String, from server: Server) async throws -> Int {
-    let list = try JSONSerialization.jsonObject(with: Data(try await get(path, from: server).utf8))
-    return (list as? [Any])?.count ?? -1
 }
 
 /// Makes the event a trackpad sends. There is no public way to do this, so the numbers come from macOS itself:

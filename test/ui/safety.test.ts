@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { expect, link, paragraph, test, text } from './drey.ts';
+import { expect, link, paragraph, test } from './drey.ts';
 
 test('words written while the server is gone are saved when it comes back', async ({ drey, page }) => {
   drey.expected = [/Save failed/, /Failed to load resource/, /Load failed/, /Could not connect/];
@@ -16,7 +16,7 @@ test('words written while the server is gone are saved when it comes back', asyn
 });
 
 test('a second window follows the first', async ({ drey, page, context }) => {
-  await drey.change('sample-forgetting', (d) => ({ ...d, content: [...d.content!, paragraph(link('sample-spacing'))] }));
+  await drey.append('sample-forgetting', paragraph(link('sample-spacing')));
   await drey.open();
   const other = await context.newPage();
   await other.goto(drey.url);
@@ -28,10 +28,22 @@ test('a second window follows the first', async ({ drey, page, context }) => {
   await drey.press('Escape');
   await expect(page.locator('.card-link')).toHaveText('Spacing effect');
   await expect(other.locator('.card-link')).toHaveText('Spacing effect');
+
+  const count = other.locator('.sidebar .count');
+  await drey.card('Spacing').click();
+  await drey.button('Open at the side').click();
+  await drey.button('Move card to the trash').click();
+  await expect(count).toHaveText('1');
+  await expect(other.locator('.card-link[data-gone]')).toHaveText('Spacing effect');
+  await drey.openTrash();
+  await drey.button('Delete for good', drey.trashed('Spacing effect')).click();
+  await drey.button('Delete for good', drey.question).click();
+  await expect(count).toHaveCount(0);
+  await expect(other.locator('.card-link')).toHaveText('Spacing effect');
 });
 
 test('Settings exports everything and backs up', async ({ drey, page }) => {
-  await drey.change('sample-forgetting', (d) => ({ ...d, content: [...d.content!, paragraph(link('sample-spacing'), text(' '), link('sample-question', 'open'))] }));
+  await drey.append('sample-forgetting', paragraph(link('sample-spacing'), ' ', link('sample-question', 'open')));
   await page.goto(drey.url);
   await drey.button('Settings').click();
   const settings = page.locator('dialog.settings');

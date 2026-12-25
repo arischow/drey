@@ -69,7 +69,7 @@ async function buildAndCheck() {
   const node = ['--disable-warning=ExperimentalWarning'];
   await together(
     step('Types', 'node_modules/.bin/tsc', ['--noEmit']),
-    step('Unit tests', process.execPath, [...node, '--test', 'test/unit.test.ts']),
+    step('Unit tests', process.execPath, [...node, '--test', 'test/*.test.ts']),
     step('Building the app', process.execPath, [...node, 'mac/app.ts']),
   );
   // These use the app that was just built, or the code inside it, so what gets installed is what was tested.
