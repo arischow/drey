@@ -9,8 +9,8 @@ import type { DocNode } from '../../shared/types.ts';
 
 export { expect } from '@playwright/test';
 
-/** `pnpm ship` tests the code inside the app it built. Otherwise this is the project itself, and its page has to be built first. */
-const code = resolve(process.env.DREY_CODE ?? join(import.meta.dirname, '../..'));
+/** The project. Its page has to be built first. */
+const code = resolve(import.meta.dirname, '../..');
 
 async function freePort() {
   const probe = createServer().listen(0, '127.0.0.1');

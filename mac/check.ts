@@ -1,4 +1,4 @@
-// Uses the finished app: opens it, works with it, quits it, lets it crash, and opens it again. `pnpm ship` does this before it installs anything.
+// Uses the finished app: opens it, works with it, quits it, lets it crash, and opens it again. GitHub does this before anything gets installed.
 //
 //   node mac/check.ts     after building it with `pnpm mac`
 //

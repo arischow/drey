@@ -67,7 +67,8 @@ const pictures: Record<string, (drey: Drey) => Promise<unknown>> = {
   'all cards': async (drey) => {
     await drey.make('long-title', doc(LONG_TITLE, heading(1, 'A heading')));
     await drey.openGallery();
-    await expect(drey.tile(LONG_TITLE).getByText('A heading')).toBeVisible();
+    // At first, there are only the words of it below the title.
+    await expect(drey.tile(LONG_TITLE).locator('h1', { hasText: 'A heading' })).toBeVisible();
   },
   'all cards without a board': async (drey) => {
     await drey.make('empty', doc(''));

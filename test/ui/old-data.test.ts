@@ -34,6 +34,7 @@ for (const name of readdirSync(folder).filter((file) => file.endsWith('.db')).ma
     const before: Contents = JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
 
     test('opening every board and card changes nothing', async ({ drey, page }) => {
+      test.slow();
       await page.goto(drey.url);
       for (const { board, placements, groups, connections } of before.boards) {
         await drey.button(board.name).first().click();

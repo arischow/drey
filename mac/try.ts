@@ -1,5 +1,5 @@
 // Builds what's in this folder as an app of its own and opens it, next to the one in /Applications and those of other branches.
-// It has its own cards, so nothing that isn't finished yet gets near the real ones. Nothing is checked here. `pnpm ship` does that.
+// It has its own cards, so nothing that isn't finished yet gets near the real ones. Nothing is checked here. GitHub does that.
 //
 //   pnpm try
 //   DREY_DATA=/some/folder pnpm try     with the cards in that folder, this time

@@ -4,13 +4,13 @@ A small Mac app around the same page and server you get with `pnpm start`. Openi
 
 ## Build
 
-Needs macOS 14.5 or newer, and Xcode.
+Needs macOS 14.5 or newer, Xcode, and [`gh`](https://cli.github.com).
 
 ```sh
 pnpm ship
 ```
 
-On `main`, this runs all checks, makes `mac/build/Drey.app` and copies it into `/Applications`. If Drey is open, it stays open, and you get the new version the next time you open it. `pnpm mac` only makes the app, without checking or installing it.
+On `main`, this waits until GitHub's checks of the last commit passed, makes `mac/build/Drey.app` and copies it into `/Applications`. What isn't committed and pushed doesn't get installed. `pnpm ship --here` doesn't ask GitHub: it runs all checks on this Mac, and installs what's in the folder if they pass. If Drey is open, it stays open, and you get the new version the next time you open it. `pnpm mac` only makes the app, without installing it.
 
 The app has its own copy of the code, so changes here don't reach it until you ship them. It still uses the Node you built it with, so run `pnpm ship` again after updating Node.
 
@@ -34,7 +34,7 @@ This makes an app from what's in the folder right now, and opens it. It checks n
 
 To start over with new cards, quit the app and delete that `data` folder. `DREY_DATA=/some/folder pnpm try` uses the cards in another folder until you quit. It refuses the folder with your real ones, so make a copy of that first.
 
-On a branch, and in a separate Git working tree, `pnpm ship` checks this app and installs nothing.
+On a branch, and in a separate Git working tree, `pnpm ship` installs nothing.
 
 ## How it works
 
@@ -48,7 +48,7 @@ On a branch, and in a separate Git working tree, `pnpm ship` checks this app and
 | `build.sh`, `Info.plist`, `icon.swift` | Put the app together |
 | `app.ts` | Knows which app belongs to which branch and folder, and has it built |
 | `try.ts` | Opens the app of a branch |
-| `ship.ts` | Builds the app, checks everything, and installs it if it's `main` |
+| `ship.ts` | Builds and installs the app of `main`, once GitHub has checked it |
 | `check.ts`, `check/` | Use the finished app the way a person would |
 
 The installed app uses port 4418, so it can't be mistaken for `pnpm start` on 4417. The page keeps a few settings in the browser, and those are separate for each port.
@@ -61,12 +61,12 @@ Help > Show Server Log opens the app's log, which has whatever the server printe
 swift test --package-path mac
 ```
 
-The tests start real servers on ports 4480 to 4487 and 4491 to 4496, with temporary data. They use the code in this project, or in the folder in `DREY_CODE`, which `pnpm ship` sets to the code inside the app it built.
+The tests start real servers on ports 4480 to 4487 and 4491 to 4496, with temporary data. They use the code in this project, and its page has to be built first: `pnpm build`.
 
 ```sh
 node mac/check.ts
 ```
 
-This uses the finished app, the one that `pnpm ship` or `pnpm mac` built, on port 4497 with temporary data. It checks that the page appears in the window, tries the menus, quits with ⌘Q in the middle of writing, and checks that the words are there after opening the app again. It also makes the app crash, and quits it from the Dock. Each time, the server has to stop as well.
+This uses the finished app, the one that `pnpm mac` built, on port 4497 with temporary data. It checks that the page appears in the window, tries the menus, quits with ⌘Q in the middle of writing, and checks that the words are there after opening the app again. It also makes the app crash, and quits it from the Dock. Each time, the server has to stop as well.
 
 You won't see any of it, because the window stays behind the desktop picture. `mac/build/window.png` shows what was in it. The check uses a copy of the app with its own identity, `local.drey.check`, so the settings of your own app stay as they are.

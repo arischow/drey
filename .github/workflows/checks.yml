@@ -1,0 +1,125 @@
+# Checks every pull request and everything that gets to main. `pnpm ship` only installs a version that passed here.
+# `pnpm ship --here` does the same checks on your own Mac, so a new one belongs there too (mac/ship.ts).
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes the run before it pointless. On main, every commit gets its own answer.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  # Needs no Mac, and those can take a while to get. So this says early if something simple is wrong.
+  code:
+    name: Types and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+      - &pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - &packages
+        run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # If the types are wrong, this is still worth knowing about.
+      - run: pnpm test
+        if: ${{ !cancelled() }}
+
+  app:
+    name: Mac app
+    # An Intel Mac, because GitHub often had no free Apple silicon Mac for us (`macos-26`).
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *packages
+      # On GitHub's Intel Macs, the part of macOS that draws icons keeps crashing, and whatever asks it for one waits forever: Chrome
+      # when it downloads something, and the app when it asks where to save a file. With this setting, it doesn't crash.
+      # https://github.com/actions/runner-images/issues/14751
+      - &icons
+        name: Keep macOS drawing icons
+        timeout-minutes: 2
+        run: |
+          agent=com.apple.iconservices.iconservicesagent
+          plist="$RUNNER_TEMP/$agent.plist"
+          plutil -convert xml1 -o "$plist" "/System/Library/LaunchAgents/$agent.plist"
+          plutil -replace EnvironmentVariables -json '{"MTL_ERROR_MODE":"nslog"}' "$plist"
+          launchctl bootout "gui/$UID/$agent" || true
+          launchctl bootstrap "gui/$UID" "$plist"
+          time osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.iconForFile("/Applications").size.width'
+      - name: Build the app
+        id: build
+        run: pnpm mac
+      - name: Mac app tests
+        run: swift test --package-path mac
+      # This is still worth knowing about if a test failed. Without an app, there is nothing to use.
+      - name: Use the finished app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node mac/check.ts
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: window
+          path: mac/build/window.png
+          if-no-files-found: ignore
+
+  page:
+    name: Page in ${{ matrix.browser }} (${{ matrix.part }})
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # WebKit takes twice as long as Chrome there, so two Macs share its tests.
+        include:
+          - { browser: webkit, part: 1/2 }
+          - { browser: webkit, part: 2/2 }
+          - { browser: chrome, part: 1/1 }
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *packages
+      - *icons
+      # Chrome is already there.
+      - run: pnpm exec playwright install webkit
+        if: matrix.browser == 'webkit'
+      - run: pnpm test:ui --project ${{ matrix.browser }} --shard ${{ matrix.part }}
+
+      # Screenshots and recordings of what failed.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: page-${{ matrix.browser }}-${{ strategy.job-index }}
+          path: test-results/tests
+          if-no-files-found: ignore
+
+  # Nothing gets into main until this one passed (Settings > Rules). It stands for all the others, so a new job belongs into its list.
+  all:
+    name: All checks
+    needs: [code, app, page]
+    # Otherwise GitHub would skip this when something failed, and a skipped job counts as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')

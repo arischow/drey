@@ -10,8 +10,7 @@
           {
             "type": "command",
             "command": "node --disable-warning=ExperimentalWarning \"$CLAUDE_PROJECT_DIR/mac/ship.ts\" --hook",
-            "timeout": 600,
-            "statusMessage": "Checking drey"
+            "async": true
           }
         ]
       }
